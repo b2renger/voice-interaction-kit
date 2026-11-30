@@ -24,7 +24,7 @@ Next to the agent's name, at the top:
 - **New agent…** makes an empty one.
 - **Duplicate** makes a copy you can change freely: a good start from an example.
 - **Export to a file** makes one `.vik.json` file with the persona and its settings, the knowledge, the interactions and the saved voices. When the agent has people or recorded voices, it asks whether to include them: they identify real people, share them only with their consent.
-- **Import a file…** opens such a file, on another computer for instance.
+- **Import a file…** opens such a file, on another computer for instance. An AI assistant can also write one for you: give it the [vik-agent skill](https://github.com/b2renger/voice-interaction-kit/tree/main/skills/vik-agent) and describe the agent you want.
 - **Add the example agents** brings back the museum guide, the station kiosk, the chef and the gardener.
 - **Delete this agent…** moves its folder to the agents' trash folder, from where it can be put back by hand.
 

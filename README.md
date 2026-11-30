@@ -84,7 +84,8 @@ Every turn is measured: how long the person spoke, the **felt wait** (from the e
 1. **Install the studio**: [`app/README.md`](app/README.md). The installers are on the repository's **Releases** page (built by GitHub Actions for Windows and Apple Silicon Macs, see [`PUBLISHING.md`](PUBLISHING.md)).
 2. **Take the tutorial**: the studio offers it on first launch (and in **Guide**). In about ten minutes, it walks you through a café agent that answers questions about its menu: a persona, a table, a pattern, a conversation.
 3. **Open an example agent**, click **Start** and talk. Then open **Interactions**, type a sentence in "Try a sentence", and change a pattern.
-4. **Connect a client**: the cables op ([`cables/README.md`](cables/README.md)) or an example ([`examples/`](examples/)).
+4. **Or have an AI assistant draft one**: [`skills/vik-agent`](skills/vik-agent/) is a skill that any assistant (Claude, ChatGPT, Gemini, Codex…) follows to write an agent's persona, knowledge and patterns as a file to import. It carries no model: the agent runs on whatever language model VIK uses.
+5. **Connect a client**: the cables op ([`cables/README.md`](cables/README.md)) or an example ([`examples/`](examples/)).
 
 ## The documentation
 
@@ -112,6 +113,7 @@ app/                          the VIK studio (Electron)
   config.json                 the models (and the choices offered), the defaults
 cables/VoiceAgent.op.js       the cables op, a client (and token-server/ for Gemini keys)
 examples/                     p5.js and HTML/CSS/JS clients
+skills/vik-agent/             a skill for AI assistants: they draft an agent as a .vik.json file (and check it)
 common/voice-core.js          the conversation in the browser: microphone, voice, states, events, Gemini Live
 docs/                         the guide, the design, the human tests, the landscape
 tests/                        the automated tests (npm test)

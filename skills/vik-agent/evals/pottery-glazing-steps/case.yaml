@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: pottery-glazing-steps
+expected_outcome: |
+  A VIK agent file that imports cleanly: one stage per step, the five steps said exactly in order, next moves forward one step, repeat says the current step again, go back returns to the previous step, from every step.
