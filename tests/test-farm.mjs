@@ -95,6 +95,25 @@ const ask = (o = {}, onDelta = () => {}) => remoteGenerate({
   const ids = await remoteModels({ url: farm.url, key: 'secret' });
   check(ids.join() === 'assistant,other-model', 'service: GET /models lists what it serves', ids);
   check(/key was refused/.test(await rejects(remoteModels({ url: farm.url, key: 'nope' })) || '') && /must start with http/.test(await rejects(remoteModels({ url: 'ftp://x' })) || ''), 'service: the list says when the key is refused, or the address is wrong');
+  // thinking (Qwen3…): a farm's model is asked not to think, unless the agent lets it; a service never gets the keys
+  await ask().done;
+  const off = farm.requests[farm.requests.length - 1].body;
+  await ask({ thinking: true }).done;
+  const on = farm.requests[farm.requests.length - 1].body;
+  await svc().done;
+  const service = farm.requests[farm.requests.length - 1].body;
+  check(JSON.stringify(off.chat_template_kwargs) === '{"enable_thinking":false}' && off.think === false && !('chat_template_kwargs' in on) && !('think' in on)
+    && !('chat_template_kwargs' in service) && !('think' in service),
+    'thinking: a farm is asked not to think (chat_template_kwargs for llama.cpp and vLLM, think for Ollama); thinking on: neither; a service: neither', { off: [off.chat_template_kwargs, off.think], on: [on.chat_template_kwargs, on.think], service: [service.chat_template_kwargs, service.think] });
+  // a reasoning block written into the reply is never said (tags split across chunks), nor one never closed
+  const sayOf = async (words) => { farm.state.reply = words; const ds = []; const r = await ask({}, (d) => ds.push(d)).done; farm.state.reply = null; return { text: r.text, said: ds.join('') }; };
+  const split = await sayOf(['<th', 'ink>Let me', ' reason about it.</thi', 'nk>\n\nHello', ' there.']);
+  const unclosed = await sayOf(['<think>I am still', ' reasoning when the tokens run out']);
+  const talked = await sayOf(['The ', '<think>', ' tag opens a reasoning block.']);
+  const notTag = await sayOf(['<', 'b>Bold', ' move.']);
+  check(split.text === 'Hello there.' && split.said === 'Hello there.' && unclosed.text === '' && unclosed.said === ''
+    && talked.text === 'The <think> tag opens a reasoning block.' && notTag.text === '<b>Bold move.',
+    'thinking: a <think> block at the start of the reply is never said (even split across chunks), nor an unclosed one; a tag in the middle, or another one, is the model talking', { split, unclosed, talked, notTag });
   // cancelled while it writes (the person interrupts): no error, the words so far
   farm.state.wordMs = 400;
   const words = [];
@@ -139,6 +158,22 @@ const ask = (o = {}, onDelta = () => {}) => remoteGenerate({
   check(done && done.text === 'Hello from the farm.', 'conversation: the reply comes from the farm (and is spoken by the local voice)', done || msgs.map((m) => m.type));
   check(farm.requests.length === n0 + 1 && /Ada/.test(farm.requests[n0].body.messages[0].content), 'conversation: the farm gets the persona\'s system prompt', farm.requests.length - n0);
   check(logs.some((l) => /conversation opened .*LLM farm http:\/\/127\.0\.0\.1/.test(l)), 'conversation: the log names the farm', logs.filter((l) => /opened/.test(l)));
+  // the agent's setting llmThinking, changed during the conversation: the next reply follows it
+  const doneCount = () => msgs.filter((m) => m.type === 'bot.done').length;
+  const d0 = doneCount();
+  ws.send(JSON.stringify({ type: 'settings', settings: { llmThinking: true } }));
+  await sleep(100);
+  ws.send(JSON.stringify({ type: 'text', text: 'Think about it?' }));
+  await until(() => doneCount() > d0, 8000);
+  const thinkOn = farm.requests[farm.requests.length - 1].body;
+  const d1 = doneCount();
+  ws.send(JSON.stringify({ type: 'settings', settings: { llmThinking: false } }));
+  await sleep(100);
+  ws.send(JSON.stringify({ type: 'text', text: 'And now?' }));
+  await until(() => doneCount() > d1, 8000);
+  const thinkOff = farm.requests[farm.requests.length - 1].body;
+  check(farm.requests[n0].body.think === false && !('think' in thinkOn) && thinkOff.think === false && thinkOff.chat_template_kwargs.enable_thinking === false,
+    'conversation: the farm is asked not to think by default; "Let the model think" on, the next reply may; off again, it may not', { first: farm.requests[n0].body.think, on: thinkOn.think, off: thinkOff.think });
   // the password changes: no reload, the next reply uses it (and the farm's refusal is said)
   ws.send(JSON.stringify({ type: 'settings', settings: { llmKey: 'wrong' } }));
   await sleep(100);
@@ -147,11 +182,12 @@ const ask = (o = {}, onDelta = () => {}) => remoteGenerate({
   check(err && /^Language model: the LLM farm refused the password/.test(err.message) && !err.fatal, 'conversation: a refusal is an error the window shows, not the end', err);
   // back to the local model: the simulated one answers again
   const before = msgs.filter((m) => m.type === 'bot.done').length;
+  const asked = farm.requests.length;
   ws.send(JSON.stringify({ type: 'settings', settings: { llm: 'local' } }));
   await sleep(200);
   ws.send(JSON.stringify({ type: 'text', text: 'Hello again.' }));
   const local = await until(() => msgs.filter((m) => m.type === 'bot.done')[before], 8000);
-  check(local && local.text && local.text !== 'Hello from the farm.' && farm.requests.length === n0 + 2, 'conversation: llm "local" → the local model answers again', local);
+  check(local && local.text && local.text !== 'Hello from the farm.' && farm.requests.length === asked, 'conversation: llm "local" → the local model answers again', local);
   ws.close();
   await srv.close();
 }

@@ -23,9 +23,46 @@ function label(remote) {
 const where = () => 'Settings → Language model';
 
 /**
+ * A farm's model is asked not to think (Qwen3 and other thinking models: seconds of silence before each reply), as
+ * LlmOnLan's own client does (shell/renderer/chat/net/request.mjs): two keys, because each engine reads one. Through
+ * the farm's LiteLLM, `chat_template_kwargs` reaches vLLM and llama-server, and `think` becomes Ollama's own; each
+ * engine ignores the other, and a model that never thinks ignores both. Not for a service: OpenAI and others refuse
+ * a parameter they don't know.
+ */
+const NO_THINKING = { chat_template_kwargs: { enable_thinking: false }, think: false };
+
+/**
+ * The reply as it is said: without a reasoning block written INTO it (models with no reasoning field write
+ * <think>…</think> first). Only at the very start, as LlmOnLan's client does: anywhere else, the model is talking
+ * about the tag. The start is held back while it may still be one; a block never closed is never said.
+ */
+function sayable(out) {
+  let head = ''; let open = true;
+  return {
+    push(d) {
+      if (!open) { out(d); return; }
+      head += d;
+      const t = head.replace(/^\s+/, '');
+      if (!t || '<think>'.startsWith(t)) return;                 // nothing yet, or maybe the tag
+      if (t.startsWith('<think>')) {
+        const end = t.indexOf('</think>');
+        if (end < 0) return;                                      // the model is still thinking
+        open = false;
+        const rest = t.slice(end + '</think>'.length).replace(/^\s+/, '');
+        if (rest) out(rest);
+        return;
+      }
+      open = false;
+      out(head);
+    },
+  };
+}
+
+/**
  * A reply, streamed: the same interface as the engines' generate().
- * @param {{remote: {kind: 'farm'|'service', url: string, model: string, key?: string}, system: string, history: any[],
- *   temperature: number, maxTokens: number, onDelta: (d: string) => void}} o
+ * @param {{remote: {kind: 'farm'|'service', url: string, model: string, key?: string, thinking?: boolean}, system: string,
+ *   history: any[], temperature: number, maxTokens: number, onDelta: (d: string) => void}} o
+ *   remote.thinking: a farm's model may think first (off by default: NO_THINKING)
  */
 export function remoteGenerate({ remote, system, history, temperature, maxTokens, onDelta }) {
   const t0 = Date.now();
@@ -34,6 +71,11 @@ export function remoteGenerate({ remote, system, history, temperature, maxTokens
   const done = (async () => {
     let text = '';
     let firstTokenMs = null;
+    const said = sayable((d) => {
+      if (firstTokenMs === null) firstTokenMs = Date.now() - t0;
+      text += d;
+      onDelta(d);
+    });
     if (!/^https?:\/\//i.test(base(remote.url))) throw new Error(`no address is set for ${label(remote)}: set it in ${where(remote)}.`);
     if (!remote.model) throw new Error(`no model is chosen for ${label(remote)}: choose it in ${where(remote)}.`);
     let res;
@@ -43,7 +85,8 @@ export function remoteGenerate({ remote, system, history, temperature, maxTokens
         signal: ac.signal,
         // a farm without a password takes any key (LlmOnLan's client sends this one); local servers take none
         headers: { 'content-type': 'application/json', authorization: `Bearer ${remote.key || 'sk-lol-lan'}` },
-        body: JSON.stringify({ model: remote.model, stream: true, temperature, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...history] }),
+        body: JSON.stringify({ model: remote.model, stream: true, temperature, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...history],
+          ...(remote.kind === 'farm' && !remote.thinking ? NO_THINKING : {}) }),
       });
     } catch (e) {
       if (cancelled) return { text, firstTokenMs, cancelled };
@@ -68,12 +111,9 @@ export function remoteGenerate({ remote, system, history, temperature, maxTokens
           let ev;
           try { ev = JSON.parse(data); } catch { continue; }
           if (ev.error) throw new Error(`${label(remote)} stopped: ${ev.error.message || JSON.stringify(ev.error)}`);
+          // (a reasoning field, delta.reasoning_content or delta.reasoning, is never said)
           const d = ev.choices && ev.choices[0] && ev.choices[0].delta && ev.choices[0].delta.content;
-          if (d) {
-            if (firstTokenMs === null) firstTokenMs = Date.now() - t0;
-            text += d;
-            onDelta(d);
-          }
+          if (d) said.push(d);
         }
       }
     } catch (e) { if (!cancelled) throw e; }

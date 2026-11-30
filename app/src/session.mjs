@@ -21,6 +21,7 @@ const DEFAULTS = {
   // the models (config.json "choices"; '' = the config's), or an LLM farm on the network instead of the local model
   // the language model: 'local' (QVAC: localLlm), or 'farm' / 'service' (llmUrl, llmModel, llmKey)
   localAsr: '', localLlm: '', llm: 'local', llmUrl: '', llmModel: '', llmKey: '',
+  llmThinking: false,           // an LLM farm's model may think before it answers (off: it is asked not to, llm.mjs)
   oscTo: '127.0.0.1:10000',      // where the patterns' OSC messages go (the agent's setting): "host:port, host:port"
   oscIn: '',                    // the UDP port sensors and buttons send OSC to (the agent's setting); '' = not listening
   agent: '',                    // the agent (its folder name): its knowledge and its patterns (docs/DESIGN.md)
@@ -1153,7 +1154,7 @@ function pick(list) { return list[Math.floor(Math.random() * list.length)]; }
 /** The language model elsewhere (an LLM farm, a service), or null for the local one. */
 export function remoteOf(s) {
   if (s.llm !== 'farm' && s.llm !== 'service') return null;
-  return { kind: s.llm, url: String(s.llmUrl || ''), model: String(s.llmModel || ''), key: String(s.llmKey || '') };
+  return { kind: s.llm, url: String(s.llmUrl || ''), model: String(s.llmModel || ''), key: String(s.llmKey || ''), thinking: s.llmThinking === true };
 }
 /** A line of a "say" action: several lines separated by | → one of them, at random. */
 function pickLine(text) { const l = String(text || '').split('|').map((x) => x.trim()).filter(Boolean); return l.length ? pick(l) : ''; }
