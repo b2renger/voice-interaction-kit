@@ -313,8 +313,10 @@
       <div class="group">
         <header><h2>Microphone</h2><p>Its gain and its gate are in <a href="#talk" data-goto="talk" data-open="micPanel">Talk</a>, under the conversation: set them while you talk, with the level in front of you.</p></header>
       </div>
-      <div class="group" data-show="local">
+      <div class="group">
         <header><h2>People</h2><p>The people this agent recognizes by their voice (another agent has its own). Each one reads a short text once, with this microphone. The agent then knows who is speaking, and patterns can be kept for some of them (Interactions → Who). <a href="#guide/people" class="help" data-guide="people">Recognizing people</a></p></header>
+        <label class="check" data-show="gemini"><input type="checkbox" data-k="geminiPeople"> With Gemini Live, recognize who is speaking</label>
+        <p class="hint" data-show="gemini">Off, the voice only goes to Gemini. On, VIK also compares each turn's voice with the people below: Talk shows their name, the clients get it, and Gemini is told who it is talking with, from its next reply. Patterns kept for some people work with the local engine only. <a href="#guide/people" class="help" data-guide="people#with-gemini-live">With Gemini Live</a></p>
         <ul class="people" id="peopleList"></ul>
         <p class="hint" id="peopleEmpty">Nobody yet: the agent doesn't know who is speaking.</p>
         <div class="grid2" style="margin-top:12px">

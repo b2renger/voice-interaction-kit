@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ROOT, startStatic, makeFakeMicWav, launch, check, summary, sleep, until } from './helpers.mjs';
+import { startMockGemini } from './mock-gemini.mjs';
 
 const PORT = 18790 + Math.floor(Math.random() * 500);
 const agentsEnv = () => ({ ...process.env, VIK_AGENTS: mkdtempSync(join(tmpdir(), 'vik-agents-local-')), VIK_OSC_IN_HOST: '127.0.0.1' });
@@ -916,6 +917,45 @@ await browser.close();
   check(await until(async () => /^Someone not recognized: /.test(await page.textContent('#trace li:first-child .said')) && /^Not for this voice: A place in the station/.test(await page.textContent('#trace li:first-child .took'))
     && /Only Léa may trigger it/.test(await page.textContent('#trace li:first-child')), 6000), 'Talk: as someone else, "Not for this voice", and who may', await page.textContent('#trace li:first-child'));
   await page.click('#stop');
+  // Gemini Live (the agent's setting geminiPeople): the voice goes to Gemini (here a fake one) and VIK recognizes Léa on
+  // its side, from each turn's voice; off by default, and then nothing is compared
+  {
+    const gem = await startMockGemini();
+    const browserG = await launch(makeFakeMicWav(join(tmpdir(), 'voice-fake-mic-turns.wav'), { lead: 0.5, speech: 2.5, tail: 2.5 }));
+    const pg = await browserG.newPage();
+    pg.on('pageerror', (e) => errors.push('lab (people, Gemini): ' + e));
+    const identified = [];
+    pg.on('request', (r) => { if (r.url().includes('/api/people/identify')) identified.push(r.url()); });
+    await pg.goto(base8 + '/');
+    await pg.waitForSelector('#agentSelect option[value="station-kiosk"]', { state: 'attached' });
+    await pg.selectOption('#agentSelect', 'station-kiosk');
+    await until(() => pg.evaluate(() => window.agent.settings.agent === 'station-kiosk'), 5000);
+    await pg.evaluate(async (endpoint) => { const s = await import('/public/js/state.js'); s.setMachine({ apiKey: 'test-key', geminiEndpoint: endpoint }); s.set('engine', 'gemini'); }, gem.endpoint);
+    await pg.click('.nav button[data-view="settings"]');
+    const box = 'input[data-k="geminiPeople"]';
+    check(await until(() => pg.isVisible(box), 3000) && !(await pg.isChecked(box)) && /Léa/.test(await pg.textContent('#peopleList')),
+      'people, Gemini: Settings → People shows with Gemini too; "recognize who is speaking" is off by default');
+    await pg.evaluate(() => { window.seen = []; window.agent.on('*', (e) => window.seen.push(e.type === 'speaker' ? `speaker:${e.name}` : e.type)); });
+    const seen = () => pg.evaluate(() => window.seen.slice());
+    await pg.click('.nav button[data-view="talk"]');
+    await pg.click('#start');
+    check(await until(async () => (await seen()).includes('user.end'), 15000) && (await sleep(800), identified.length === 0) && (await pg.textContent('#userWho')) === 'You',
+      'people, Gemini, off: a turn goes to Gemini, and VIK compares nothing', { identified, who: await pg.textContent('#userWho') });
+    await pg.click('.nav button[data-view="settings"]');
+    await pg.check(box);
+    await pg.click('.nav button[data-view="talk"]');
+    const named = await until(async () => (await seen()).includes('speaker:Léa'), 20000);
+    const saved = await until(async () => (await (await fetch(`${base8}/api/agents/station-kiosk`)).json()).settings.geminiPeople === true, 4000);
+    check(named && identified.length >= 1 && await until(async () => (await pg.textContent('#userWho')) === 'Léa', 3000) && saved,
+      'people, Gemini, on (ticked during the conversation): the next turn is compared, and Talk says Léa; the setting is the agent\'s (persona.md)', { identified: identified.length, who: await pg.textContent('#userWho'), saved });
+    const told = await until(() => gem.log.find((l) => l.kind === 'clientContent' && /You are now talking with Léa/.test(JSON.stringify(l.msg))), 15000);
+    check(told && told.msg.clientContent.turnComplete === false, 'people, Gemini: Gemini is told who it is talking with, as context', told && told.msg);
+    await pg.click('#stop');
+    await pg.evaluate(async () => { const s = await import('/public/js/state.js'); s.set('geminiPeople', false); s.set('engine', 'local'); await s.saveNow(); });
+    await pg.close();
+    await browserG.close();
+    gem.close();
+  }
   // Settings: recording waits for the end of a conversation; Delete forgets her
   await page.click('.nav button[data-view="settings"]');
   await page.click('#peopleList button:has-text("Delete")');

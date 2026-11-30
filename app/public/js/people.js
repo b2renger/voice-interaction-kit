@@ -125,4 +125,17 @@ export function initPeople(agent) {
   agent.on('state', () => { if (!live() && $('#recordStatus').textContent.startsWith('Stop the conversation')) status(''); render(); });
   onChange((what) => { if (what === 'agent') refresh(); });   // another agent: its own people
   refresh();
+  // Gemini Live, with the agent's setting geminiPeople: the voice goes to Google, so VIK recognizes who spoke on its
+  // side, at the end of each turn, from the voice the window kept (the local engine does it in the server)
+  agent.on('user.end', async () => {
+    if (agent.engine !== 'gemini' || !settings().geminiPeople || !people.list.length) return;
+    const pcm = agent.turnAudio();
+    if (!pcm) return;
+    let who;
+    try { who = await api.identify(state.agentId, pcm); } catch (e) {
+      if (!/of voice were heard/.test(e.message)) return;                // the model is not there: nobody is named
+      who = { name: '', short: true };                                    // too short to tell
+    }
+    agent.speaker(who.name || '', who);
+  });
 }

@@ -86,6 +86,34 @@ const seq = await events();
 const iEnd = seq.lastIndexOf('user.end'); const iThink = seq.lastIndexOf('thinking'); const iStart = seq.lastIndexOf('bot.start'); const iBotEnd = seq.lastIndexOf('bot.end');
 check(iEnd < iThink && iThink < iStart && iStart < iBotEnd, 'event order: user.end → thinking → bot.start → bot.end', seq.slice(-14));
 
+// ---- 3b. who is speaking (geminiPeople): the turn's voice kept for the studio, which gives the name back ------------
+{
+  const va = (fn) => page.evaluate(fn);
+  check(await va(() => window.op.voiceAgent.turnAudio()) === null, 'people (Gemini): off by default, no voice kept');
+  await va(() => window.op.voiceAgent.update({ geminiPeople: true }));
+  const count = async (type) => (await evs()).filter((e) => e.type === type).length;
+  const ends = await count('user.end');
+  await until(async () => (await count('user.end')) > ends, 15000);
+  const kept = await va(() => { const a = window.op.voiceAgent.turnAudio(); return a ? a.length : 0; });
+  check(kept > 16000 * 0.8 && kept < 16000 * 3, 'people (Gemini, on): the turn\'s voice is kept, at 16 kHz (about the 1.5 s spoken)', kept / 16000);
+  // the name comes back while Gemini prepares its reply: shown at once, told to Gemini only once the reply is over
+  const cc0 = sent('clientContent').length;
+  const cuts = await count('interrupted');
+  await va(() => window.op.voiceAgent.speaker('Léa', { closest: 'Léa', score: 0.71 }));
+  const shown = (await evs()).filter((e) => e.type === 'speaker').pop();
+  const during = sent('clientContent').length - cc0;
+  await until(async () => (await count('bot.end')) > 0 && (await port('State')) === 'listening', 9000);
+  const told = await until(() => sent('clientContent').slice(cc0).find((l) => /You are now talking with Léa/.test(JSON.stringify(l.msg))), 3000);
+  check(shown && shown.name === 'Léa' && shown.score === 0.71, 'people (Gemini): agent.speaker → the event "speaker" (Talk, the clients)', shown);
+  check(during === 0 && told && told.msg.clientContent.turnComplete === false && (await count('interrupted')) === cuts,
+    'people (Gemini): Gemini is told "(You are now talking with Léa.)" once its reply is over, as context (no reply asked, nothing cut off)', { during, told: told && told.msg });
+  const cc1 = sent('clientContent').length;
+  await va(() => { window.op.voiceAgent.speaker('Léa', { score: 0.8 }); window.op.voiceAgent.speaker('', { short: true }); });
+  await sleep(300);
+  check(sent('clientContent').length === cc1, 'people (Gemini): the same person again, or an answer too short to tell: nothing more for Gemini', sent('clientContent').slice(cc1).map((l) => l.msg));
+  await va(() => window.op.voiceAgent.update({ geminiPeople: false }));
+}
+
 // ---- 4. text, choices, mood, tools (mic muted for a deterministic run) ------------------------------
 gem.opts.vad = false;
 await set('Mic muted', 1);

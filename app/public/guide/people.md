@@ -26,6 +26,17 @@ At the end of each turn, the voice is compared with the people recorded:
 
 Someone not recorded, or a voice too far from everyone's, is **someone not recognized**: no name. So is an answer too short to tell. The agent never guesses from the person who spoke before: a child's "oui" is not a parent's.
 
+## With Gemini Live
+
+With the local engine, recognizing people is always on once someone is recorded. With **Gemini Live**, the voice goes straight from this window to Google, and VIK doesn't hear it: recognizing people is **off** unless you tick **With Gemini Live, recognize who is speaking**, in [Settings](view:settings) under **People**. It is one of the agent's settings.
+
+On, VIK keeps each turn's voice in the window, compares it with the people recorded, then:
+
+- **Talk** shows their name instead of "You", and the **clients** get the event `speaker`, as with the local engine;
+- **Gemini is told** who it is talking with, when that changes. Gemini starts answering as soon as you stop talking, so the name reaches it once its reply has ended: it knows from its next reply.
+
+What stays with the local engine: **patterns for some people** and **`{speaker}`**, since Gemini doesn't use the agent's patterns.
+
 ## Patterns for some people
 
 A pattern triggered by speech (**says**, **mentions**, **nothing else fits**) has a **Who** field, next to its stage:

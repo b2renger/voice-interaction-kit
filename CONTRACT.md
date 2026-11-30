@@ -35,7 +35,7 @@ Every event has the shape `{type, state, t, …data}`: `t` is the time in millis
 | `user.start` | the person starts speaking | `source` (`client`, `server`, `interruption`) | `On user start` |
 | `user.partial` | transcript in progress | `text` | — (`User text` port) |
 | `user.text` | what the person said, in full | `text`, `typed` (typed on the keyboard), `speaker` (only when people are recorded in Settings → People: their name, `''` someone not recognized) | — (`Last user text` port) |
-| `speaker` | who is speaking, recognized by their voice (local engine, people recorded in Settings → People): at the end of each spoken turn, before its `user.text` | `name` (`''`: someone not recognized), `closest` (the closest person anyway), `score` (0 to 1; null when too short), `short` (too short to tell) | — |
+| `speaker` | who is speaking, recognized by their voice (people recorded in Settings → People): at the end of each spoken turn, before its `user.text` (local engine); with Gemini, only with `geminiPeople`, a moment after the end of the turn | `name` (`''`: someone not recognized), `closest` (the closest person anyway), `score` (0 to 1; null when too short), `short` (too short to tell) | — |
 | `user.end` | end of their turn (silence, or the Smart Turn model) | `speechMs` | `On user end` |
 | `user.cancel` | false alarm (cough, noise), or no reply. `reason` `stop`: a stop phrase ("stop", "wait"…) cut the agent off, and it listens without replying | `reason` | — |
 | `turn.prediction` | the Smart Turn model has judged the turn (local, `turnDetection` = `smart`) | `probability` (0 to 1), `complete`, `ms` | — (`Turn probability (local)` port) |
@@ -106,6 +106,7 @@ They are set in the studio. Clients don't change them. They belong to the **agen
 | `interruptible` | yes | can you interrupt it? | `activityHandling` | cancels the reply |
 | `interruptAfterMs` | 0 | 0 = any speech over the agent stops it at once. Above 0 (up to 2,000 ms), its voice dips first, and it only stops if the person keeps talking this long. A backchannel ("mm-hm") or a noise lets it carry on; a stop phrase ("stop") makes it stop and listen | — | server |
 | `listenWhileSpeaking` | yes | the mic stays open while it speaks (untick with speakers) | browser | browser |
+| `geminiPeople` | no | with Gemini: VIK also recognizes who is speaking (Settings → People). The window keeps each turn's voice (`agent.turnAudio()`), the studio compares it with the people recorded and gives the name back (`agent.speaker(name, info)`): event `speaker`, and Gemini is told who it is talking with once its reply has ended. The local engine always recognizes them | browser + studio | — |
 | `micMuted` (this computer) | no | mic muted | browser | browser |
 | `micGain` | 0 | the mic's gain in dB (-12 to +24), before anything listens to it | browser | browser |
 | `micGate` | -80 (off) | the gate's threshold in dBFS (-80 = off, to -10): quieter than this, after the gain, the agent hears silence; it closes 300 ms after the last loud sound | browser | browser |
