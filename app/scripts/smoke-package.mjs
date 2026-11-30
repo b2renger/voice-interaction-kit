@@ -70,6 +70,11 @@ try {
   const agents = await until('the studio runs (its agent list fills)', () => evaluate(page.webSocketDebuggerUrl,
     "document.querySelectorAll('#agentSelect option').length > 0 && typeof window.vikSave === 'function' && typeof window.vikUpdates === 'function' ? document.querySelectorAll('#agentSelect option').length : 0"), 60000);
   ok(`the studio runs: ${agents} agents in the list`);
+  // the skill the Guide gives to download (app/skills/vik-agent): it travels with the app, without its tests
+  const zip = await fetch(`${base}/skill/vik-agent.zip`);
+  const bytes = zip.ok ? Buffer.from(await zip.arrayBuffer()) : Buffer.alloc(0);
+  if (!zip.ok || bytes.readUInt32LE(0) !== 0x04034b50 || !bytes.includes('vik-agent/SKILL.md') || bytes.includes('evals/')) problems.push(`the skill to download (/skill/vik-agent.zip: ${zip.status}, ${bytes.length} bytes) is missing or carries its tests`);
+  else ok(`the Guide's skill downloads (${bytes.length} bytes)`);
 } catch (e) {
   problems.push(e.message);
 } finally {

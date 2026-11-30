@@ -14,7 +14,9 @@ The file carries no model, key or address: the agent runs on whatever language m
 
 ## With your assistant
 
-- **A chat (ChatGPT, Gemini, Claude, Mistral, Le Chat…)**: attach `SKILL.md`, `references/format.md` and `references/example.vik.json`, then write: *Follow SKILL.md: make me a VIK agent for …*. In a project, a custom GPT or a Gem, put the three files in its knowledge once. The assistant gives the file in a code block: save it as `name.vik.json` (plain text, UTF-8).
+In VIK, the Guide's page **Draft with an AI assistant** (also in the **Manage** menu) downloads the skill as one file for a chat (`vik-agent-skill.md`: this skill and its references) or as this folder (`vik-agent.zip`), and explains how to use it. The page is `app/public/guide/assistant.md`.
+
+- **A chat (ChatGPT, Gemini, Claude, Mistral, Le Chat…)**: attach `vik-agent-skill.md` (or `SKILL.md`, `references/format.md` and `references/example.vik.json`), then write: *Follow SKILL.md: make me a VIK agent for …*. In a project, a custom GPT or a Gem, put the three files in its knowledge once. The assistant gives the file in a code block: save it as `name.vik.json` (plain text, UTF-8).
 - **An assistant that reads skills (Claude Code, Claude, Codex…)**: put this folder in its skills folder (for Claude Code, `~/.claude/skills/vik-agent/`), then just ask for a VIK agent. It writes the file and checks it.
 
 Describe the place, the people who will talk to it, what they will ask, and give your real data (a menu, a list of artworks, prices, steps): the assistant puts it in tables.

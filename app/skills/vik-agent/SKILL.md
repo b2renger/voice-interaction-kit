@@ -15,7 +15,7 @@ Files of this skill:
 - `references/example.vik.json`: a complete small agent (a botanical garden guide). Copy its shape, not its content.
 - `scripts/check-agent.mjs`: checks a file (Node 18 or later): `node scripts/check-agent.mjs my-agent.vik.json`.
 
-In a chat without these files, ask the person to attach `references/format.md` and `references/example.vik.json` (from VIK's repository, `skills/vik-agent/`), or work from the skeleton in step 5.
+In a chat, the person attaches VIK's one-file version of this skill (VIK's Guide, "Draft with an AI assistant"): the two references are at its end. With neither, work from the skeleton in step 5.
 
 Talk with the person in their language. Write everything in the agent (persona, tables, examples, lines) in the agent's language: a `say` line in another language is translated by the model each time it is said, which is slower and may change its words.
 
