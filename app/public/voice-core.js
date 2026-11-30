@@ -103,6 +103,8 @@ const VoiceCore = (function () {
                                       // first lowers its voice and only stops if the person keeps talking this long
                                       // ("mm-hm" → it carries on, "stop" → it stops and listens)
     listenWhileSpeaking: true,        // false = the mic is cut while the agent speaks (half-duplex)
+    geminiPeople: false,              // Gemini: VIK also recognizes who speaks (Settings → People): each turn's voice is
+                                      // kept (agent.turnAudio) for the studio, which gives the name back (agent.speaker)
     micMuted: false,
     // — the microphone (the agent's settings since 3.8.0; micMuted is this computer's) —
     micGain: 0,                       // dB, -12 to +24: applied to the mic before anything listens to it
@@ -151,6 +153,7 @@ const VoiceCore = (function () {
   const GEMINI_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService';
   const IN_RATE = 16000;              // what both engines listen to
   const SEND_EVERY_SAMPLES = 1600;    // one send every 100 ms
+  const TURN_VOICE_MAX = 16000 * 30;  // Gemini + geminiPeople: at most 30 s of a turn's voice kept (turnAudio)
   const NO_REPLY_MS = { gemini: 10000, local: 90000 };
   const FILLER_TURN = 0xFFFFFFFF;     // the turn id of a filler's audio frames (local engine): not part of the reply
   const DUCK_LEVEL = 0.3;             // the agent's voice while someone talks over it (interruptAfterMs > 0)
@@ -830,6 +833,8 @@ const VoiceCore = (function () {
     let remoteHeard = false; let noReplyTimer = 0; let lastSpeechAt = 0; let serverTurnId = 0;
     let duckFactor = 1; let duckPending = false;    // someone talks over the agent: its voice is lowered
     let awayTimer = 0; let awayCount = 0;           // the person stays silent while the agent listens (awayAfterMs)
+    // Gemini with geminiPeople: the voice of the turn, kept for the studio to recognize who spoke (turnAudio, speaker)
+    let turnVoice = []; let turnVoiceLen = 0; let toldSpeaker = ''; let speakerLine = '';
 
     function newTurn() { return { user: '', userTextSent: false, typed: false, bot: '', interrupted: false, userStartAt: 0, userEndAt: 0, botStartAt: 0, botEndAt: 0, ms: {} }; }
     function now() { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); }
@@ -860,7 +865,16 @@ const VoiceCore = (function () {
       const prev = state;
       state = next;
       emit('state', { prev: prev });
-      if (next === 'listening') armAway(); else clearAway();
+      if (next === 'listening') { armAway(); tellSpeaker(); } else clearAway();
+    }
+    /**
+     * Gemini: who it is talking with, once its reply is over. A message while it prepares or says a reply would cut
+     * that reply off, and Gemini starts preparing it before anything arrives here: so it waits for "listening".
+     */
+    function tellSpeaker() {
+      if (!speakerLine || state !== 'listening' || engineName !== 'gemini' || !engine) return;
+      engine.sendContext(speakerLine);
+      speakerLine = '';
     }
 
     // — the person stays silent: "user.away" (and a reprompt, once) —
@@ -942,6 +956,7 @@ const VoiceCore = (function () {
       if (!engine || !active || settings.micMuted) return;
       if (playing && settings.listenWhileSpeaking === false) return;
       const pcm = floatToInt16(down(input));
+      if (state === 'hearing' && engineName === 'gemini' && settings.geminiPeople && turnVoiceLen < TURN_VOICE_MAX) { turnVoice.push(pcm); turnVoiceLen += pcm.length; }
       for (let i = 0; i < pcm.length; i++) {
         sendBuf[sendLen++] = pcm[i];
         if (sendLen === SEND_EVERY_SAMPLES) { engine.sendAudio(sendBuf); sendBuf = new Int16Array(SEND_EVERY_SAMPLES); sendLen = 0; }
@@ -1086,6 +1101,7 @@ const VoiceCore = (function () {
       lastSpeechAt = now();
       turn = newTurn();
       turn.userStartAt = now();
+      turnVoice = []; turnVoiceLen = 0;
       setState('hearing');
       emit('user.start', { source: source });
     }
@@ -1249,6 +1265,7 @@ const VoiceCore = (function () {
         startedAt = now();
         awayCount = 0;
         turn = newTurn();
+        turnVoice = []; turnVoiceLen = 0; toldSpeaker = ''; speakerLine = '';     // a new Gemini session knows nobody yet
         // the server numbers the turns from 1 again for each conversation: a cutoff left by an interruption in the
         // previous one would drop every reply of this one
         dropBelowTurn = 0; playTurnId = 0; serverTurnId = 0;
@@ -1413,6 +1430,34 @@ const VoiceCore = (function () {
         return engine.sendContext('Signal "' + String(name) + '"' + (value != null && value !== '' ? ': ' + String(value) : ''));
       },
       choose: function (option) { return sendText('(The user chose: "' + String(option) + '")'); },
+      /**
+       * Gemini with the setting geminiPeople: the voice of the last turn (16-bit PCM, 16 kHz), for the studio to
+       * recognize who spoke (the local engine does it itself). null otherwise, or before any turn.
+       */
+      turnAudio: function () {
+        if (engineName !== 'gemini' || !settings.geminiPeople || !turnVoiceLen) return null;
+        const out = new Int16Array(turnVoiceLen); let o = 0;
+        for (const c of turnVoice) { out.set(c, o); o += c.length; }
+        return out;
+      },
+      /**
+       * Who spoke this turn, recognized by the studio (Gemini; the local engine says it itself): name, '' for someone
+       * not recognized; info: {closest, score, short}. Talk and the clients get the event "speaker". Gemini is told
+       * who it is talking with when that changes, once its reply has ended (tellSpeaker): from its next reply. An
+       * answer too short to tell changes nothing for Gemini, and nobody recognized yet is not worth telling it.
+       */
+      speaker: function (name, info) {
+        if (!active) return false;
+        const who = String(name || ''); const i = info || {};
+        turn.speaker = who;
+        emit('speaker', { name: who, closest: String(i.closest || ''), score: i.score == null ? null : Number(i.score), short: !!i.short });
+        if (engineName === 'gemini' && !i.short && who !== toldSpeaker) {
+          speakerLine = who ? '(You are now talking with ' + who + '.)' : '(You are now talking with someone whose voice you do not recognize.)';
+          toldSpeaker = who;
+          tellSpeaker();
+        }
+        return true;
+      },
       /** The conversation's language ('' = the agent's own): local engine only (Gemini takes it at the start). */
       setLanguage: function (code) { return !!(engine && active && engine.setLanguage && engine.setLanguage(String(code || ''))); },
       sendToolResult: function (id, result) { return !!(engine && engine.sendToolResult(id, result)); },
