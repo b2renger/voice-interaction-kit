@@ -20,7 +20,7 @@ const KNOWN = ['name', 'title', 'language', 'greeting', 'shortAnswers', 'creativ
   'localVoiceEngine', 'localVoice', 'localSpeed', 'zonosVoice', 'voiceDesign', 'referenceAudio', 'endSilenceMs', 'startSensitivity',
   'endSensitivity', 'turnDetection', 'prefixPaddingMs', 'interruptible', 'interruptAfterMs', 'listenWhileSpeaking', 'micGain',
   'micGate', 'micAutoGain', 'awayAfterMs', 'repromptLine', 'replyDelayMs', 'earcons', 'repairLine', 'fillerLines', 'fillerAfterMs',
-  'volume', 'playVoice', 'uiTools', 'extraTools', 'oscTo', 'oscIn', 'clientsMayStart'];
+  'volume', 'playVoice', 'uiTools', 'extraTools', 'oscTo', 'oscIn', 'clientsMayStart', 'llmThinking', 'geminiPeople'];
 
 const errors = [];
 const warnings = [];

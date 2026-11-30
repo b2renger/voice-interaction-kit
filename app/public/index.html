@@ -299,6 +299,8 @@
           <label class="field"><span id="keyLabel">Key or password</span><input type="password" data-k="llmKey" autocomplete="off"></label>
         </div>
         <div class="row" style="margin-top:10px" data-llm="farm service"><button class="btn" id="listModels" type="button">List its models</button><span class="hint" id="listModelsOut"></span></div>
+        <label class="check" style="margin-top:14px" data-llm="farm"><input type="checkbox" data-k="llmThinking"> Let the model think before it answers</label>
+        <p class="hint" data-llm="farm">Off: VIK asks the farm's model not to think (Qwen3 and other thinking models), so it answers at once. On: it may reason first, unheard, which adds seconds of silence before each reply.</p>
       </div>
       <div class="group" data-show="local">
         <header><h2>Hearing and deciding</h2></header>

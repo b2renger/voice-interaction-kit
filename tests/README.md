@@ -52,7 +52,7 @@ Playwright: `npm install` at the root of the kit (it is a development dependency
 | test-skill | 18 | 0 |
 | test-guide | 26 | 0 |
 | test-models | 52 | 0 |
-| test-farm | 39 | 0 |
+| test-farm | 42 | 0 |
 | test-electron-main | 38 | 0 |
 | test-updates | 34 | 0 |
 | test-smart-turn | 41 | 1 |
@@ -63,9 +63,9 @@ Playwright: `npm install` at the root of the kit (it is a development dependency
 | test-gemini | 94 | 0 |
 | test-hub | 23 | 0 |
 | test-local | 186 | 0 |
-| **total** | **1120** | **1** |
+| **total** | **1123** | **1** |
 
-test-smart-turn's count is with Python 3, numpy and onnxruntime installed (as on GitHub): without them, its Python reference checks are skipped, and it counts 26 (1105 in all). Its one skipped check is the real Smart Turn prediction through `onnxruntime-node`, when that package cannot be installed (`npm install` in `app` adds it).
+test-smart-turn's count is with Python 3, numpy and onnxruntime installed (as on GitHub): without them, its Python reference checks are skipped, and it counts 26 (1108 in all). Its one skipped check is the real Smart Turn prediction through `onnxruntime-node`, when that package cannot be installed (`npm install` in `app` adds it).
 
 **Checked with the real QVAC** (not in the automated suites, which use fakes): on Windows, with QVAC 0.21, the default models load from their files, and EmbeddingGemma 300M decides as intended on the example agents (34 sentences, English and French). Its score ranges (`models.decide.calibration`) were measured there; check them again after a QVAC upgrade.
 

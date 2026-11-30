@@ -28,7 +28,7 @@ Without internet in the room, download the voice files from the [models page](ht
 **Settings → Language model** chooses who writes the replies that a pattern hands over (an **Answer**), and the free answers. A line said as written (a **Say**) never needs one.
 
 - **On this computer**: a QVAC model, private and offline. A bigger model writes better replies but answers later: compare the felt wait.
-- **An LLM farm**: a bigger model on another computer of the room (LlmOnLan). The farms the studio hears are listed: choose one. Not listed? Type the farm computer's address and click **Add**. On the farm computer, **Share compute** must be on.
+- **An LLM farm**: a bigger model on another computer of the room (LlmOnLan). The farms the studio hears are listed: choose one. Not listed? Type the farm computer's address and click **Add**. On the farm computer, **Share compute** must be on. Some models think before they answer (Qwen3 and other thinking models), which means seconds of silence before each reply: VIK asks the farm's model not to, unless you tick **Let the model think before it answers**.
 - **A service**: Ollama or LM Studio on this computer, or OpenAI, Gemini, Mistral or OpenRouter online, with a key from their website. Choose it in the list, type the key, then **List its models** and pick one.
 
 Hearing, deciding and speaking always stay on this computer. With a farm or a service, the persona, the knowledge found and the conversation go there as text (never the sound). With an online service, they go to that company, under its terms.

@@ -28,7 +28,7 @@ export async function startMockFarm({ key = '', model = 'assistant', underlying 
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const chunk = (delta) => res.write(`data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', choices: [{ index: 0, delta }] })}\n\n`);
       chunk({ role: 'assistant', content: '' });
-      for (const w of reply) {
+      for (const w of state.reply || reply) {      // state.reply: another reply (a test)
         if (res.destroyed) return;
         chunk({ content: w });
         await sleep(state.wordMs);

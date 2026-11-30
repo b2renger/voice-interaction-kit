@@ -88,6 +88,7 @@ const VoiceCore = (function () {
     llmUrl: '',                       // the farm's or the service's OpenAI address (http://<host>:4000/v1)
     llmModel: '',                     // the model there
     llmKey: '',                       // its key or password, if it needs one
+    llmThinking: false,               // a farm's model may think before it answers (off: asked not to; seconds faster)
     oscTo: '127.0.0.1:10000',         // local: where the patterns' OSC messages go, "host:port, host:port" (the agent's)
     oscIn: '',                        // local: the UDP port sensors and buttons send OSC to ('' = not listening)
     agent: '',                        // local: the agent (its folder name): its knowledge and its patterns decide (docs/DESIGN.md)
@@ -148,7 +149,7 @@ const VoiceCore = (function () {
   const LOCAL_KEYS = ['name', 'persona', 'language', 'greeting', 'shortAnswers', 'creativity', 'localVoice',
     'localSpeed', 'endSilenceMs', 'startSensitivity', 'endSensitivity', 'interruptible', 'repairLine',
     'replyDelayMs', 'uiTools', 'turnDetection', 'interruptAfterMs', 'fillerLines', 'fillerAfterMs',
-    'localVoiceEngine', 'zonosVoice', 'voiceDesign', 'referenceAudio', 'localAsr', 'localLlm', 'llm', 'llmUrl', 'llmModel', 'llmKey', 'oscTo', 'oscIn', 'agent'];
+    'localVoiceEngine', 'zonosVoice', 'voiceDesign', 'referenceAudio', 'localAsr', 'localLlm', 'llm', 'llmUrl', 'llmModel', 'llmKey', 'llmThinking', 'oscTo', 'oscIn', 'agent'];
 
   const GEMINI_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService';
   const IN_RATE = 16000;              // what both engines listen to
