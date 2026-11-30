@@ -9,6 +9,7 @@ import { ROOT, check, summary } from './helpers.mjs';
 
 const PUB = join(ROOT, 'app', 'public');
 const { parseMarkdown, parseInline, linksOf, textOf, slugify } = await import(pathToFileURL(join(PUB, 'js', 'markdown.js')).href);
+const { SKILL_FILES } = await import(pathToFileURL(join(ROOT, 'app', 'src', 'skill.mjs')).href);   // the files a download: link gives
 const json = (x) => JSON.stringify(x);
 
 // ———————————————————————————— the reader ————————————————————————————
@@ -69,13 +70,14 @@ for (const [id, blocks] of parsed) {
     if (/^https:\/\/[^\s]+$/.test(href)) continue;
     if ((m = /^view:([a-z]+)$/.exec(href))) { if (!views.has(m[1])) bad.push(`${id}: ${href}: no such view`); continue; }
     if ((m = /^tour:([a-z0-9-]+)$/.exec(href))) { if (!tours.has(m[1])) bad.push(`${id}: ${href}: no such tutorial`); continue; }
+    if ((m = /^download:(.+)$/.exec(href))) { if (!Object.hasOwn(SKILL_FILES, m[1])) bad.push(`${id}: ${href}: the studio gives no such file (app/src/skill.mjs)`); continue; }
     if ((m = /^([a-z0-9-]+)\.md(?:#([a-z0-9-]+))?$/.exec(href))) {
       if (!parsed.has(m[1])) bad.push(`${id}: ${href}: no such page`);
       else if (m[2] && !idsOf(parsed.get(m[1])).has(m[2])) bad.push(`${id}: ${href}: no such section`);
       continue;
     }
     if ((m = /^#([a-z0-9-]+)$/.exec(href))) { if (!idsOf(blocks).has(m[1])) bad.push(`${id}: ${href}: no such section`); continue; }
-    bad.push(`${id}: ${href}: not a link the guide opens (https, page.md, page.md#section, #section, view:…, tour:…)`);
+    bad.push(`${id}: ${href}: not a link the guide opens (https, page.md, page.md#section, #section, view:…, tour:…, download:…)`);
   }
   for (const b of blocks) if (b.type === 'image' && !existsSync(join(PUB, 'guide', b.src))) bad.push(`${id}: image ${b.src} is missing`);
 }

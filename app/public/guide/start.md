@@ -30,6 +30,8 @@ The quickest way in is the tutorial: in about ten minutes, you build a café age
 
 [Start the tutorial: build your first agent](tour:first-agent)
 
+Or have an AI assistant draft a whole agent with you, then improve it here: see [Draft with an AI assistant](assistant.md).
+
 ## The views
 
 | view | what you do there |

@@ -376,6 +376,9 @@ body[data-view="guide"] .nav-tour { display: none; }
 .doc strong { font-weight: 650; }
 .doc a { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .doc a:hover { text-decoration-thickness: 2px; }
+/* a file the guide gives (download:…, guide.js): a button, not a link */
+.doc a.download { color: var(--ink); text-decoration: none; }
+.doc a.download:hover { border-color: var(--faint); }
 .doc pre { margin: 0 0 18px; padding: 14px 16px; background: var(--sunk); border-radius: var(--r); overflow: auto; }
 .doc pre code { display: block; background: none; padding: 0; font: 12.5px/1.6 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; font-weight: 400; white-space: pre; }
 .doc .tip { margin: 6px 0 20px; padding: 13px 16px; border-radius: var(--r-lg); background: var(--accent-soft); font-size: 14px; line-height: 1.55; }

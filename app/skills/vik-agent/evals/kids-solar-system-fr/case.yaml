@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: kids-solar-system-fr
+expected_outcome: |
+  A French VIK agent file (.vik.json) that imports cleanly: persona in French for children, a planets table with the eight planets, a mentions pattern on it, and freeTalk false with an otherwise pattern that brings children back to the planets.

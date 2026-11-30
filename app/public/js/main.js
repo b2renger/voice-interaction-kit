@@ -226,6 +226,7 @@ $('#agentMenuBtn').addEventListener('click', (e) => menu(e.currentTarget, [
     } catch (err) { toast(err.message, 'err'); }
   } },
   { label: 'Import a file…', run: () => $('#importFile').click() },
+  { label: 'Draft one with an AI assistant…', run: () => openGuide('assistant') },
   { label: 'Add the example agents', run: async () => {
     try { const r = await api.create({ examples: true }); await loadAgents(state.agentId); toast(r.added.length ? `Added: ${r.added.join(', ')}.` : 'The examples are all here.'); } catch (err) { toast(err.message, 'err'); }
   } },

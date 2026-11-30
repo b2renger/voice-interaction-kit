@@ -84,7 +84,8 @@ Every turn is measured: how long the person spoke, the **felt wait** (from the e
 1. **Install the studio**: [`app/README.md`](app/README.md). The installers are on the repository's **Releases** page (built by GitHub Actions for Windows and Apple Silicon Macs, see [`PUBLISHING.md`](PUBLISHING.md)).
 2. **Take the tutorial**: the studio offers it on first launch (and in **Guide**). In about ten minutes, it walks you through a café agent that answers questions about its menu: a persona, a table, a pattern, a conversation.
 3. **Open an example agent**, click **Start** and talk. Then open **Interactions**, type a sentence in "Try a sentence", and change a pattern.
-4. **Connect a client**: the cables op ([`cables/README.md`](cables/README.md)) or an example ([`examples/`](examples/)).
+4. **Or have an AI assistant draft one**: the Guide's page **Draft with an AI assistant** (also in the **Manage** menu) downloads a skill that any assistant (ChatGPT, Gemini, Claude, Codex…) follows to write an agent's persona, knowledge and patterns as a file to import. It carries no model: the agent runs on whatever language model VIK uses. The skill is [`app/skills/vik-agent`](app/skills/vik-agent/).
+5. **Connect a client**: the cables op ([`cables/README.md`](cables/README.md)) or an example ([`examples/`](examples/)).
 
 ## The documentation
 
@@ -101,6 +102,7 @@ Every turn is measured: how long the person spoke, the **felt wait** (from the e
 ```
 app/                          the VIK studio (Electron)
   agents/                     the example agents (copied into the app's settings folder on first launch)
+  skills/vik-agent/           a skill for AI assistants: they draft an agent as a .vik.json file (the Guide downloads it)
   public/                     the studio: index.html, vik.css, js/ (one module per view), fonts/, logo.svg
     guide/                    the built-in Guide: one markdown file per page, pages.json for their order
   src/                        the server: the studio's API, the hub, the conversation (session.mjs)

@@ -5,6 +5,7 @@
   { "id": "interactions", "title": "Interactions", "group": "Build an agent" },
   { "id": "decisions", "title": "How it decides", "group": "Build an agent" },
   { "id": "voice", "title": "Voice and timing", "group": "Build an agent" },
+  { "id": "assistant", "title": "Draft with an AI assistant", "group": "Build an agent" },
   { "id": "models", "title": "Models and engines", "group": "Around the agent" },
   { "id": "people", "title": "Recognizing people", "group": "Around the agent" },
   { "id": "clients", "title": "Clients and signals", "group": "Around the agent" },

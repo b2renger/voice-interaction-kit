@@ -83,6 +83,7 @@ module.exports = {
       /^\/build\//,
       /^\/selftest-[^/]*\.wav$/,
       /^\/\.qvac-worker-backup\//,
+      /^\/skills\/[^/]+\/evals(\/|$)/,      // the skills' own tests (the skills themselves ship: the Guide gives them)
     ],
   },
   rebuildConfig: {},

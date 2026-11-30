@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: bike-cafe-esp32-button
+expected_outcome: |
+  A VIK agent file that imports cleanly: the hours and the four repair prices exactly as given (in a table or fixed lines), an osc pattern on /cafe/button that fires once per press (above 0.5), a welcome that asks what is wrong with the bike, and the OSC port to listen on set and explained.

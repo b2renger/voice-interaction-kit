@@ -18,6 +18,7 @@ import { mutex, progressText, createLeveler } from './util.mjs';
 import { createZonosVoice, withZonos } from './engines/zonos.mjs';
 import { createZonosFiles } from './engines/zonos-files.mjs';
 import { createPeople, voiced, ENROL_SECONDS, MIN_SECONDS } from './speakers/speakers.mjs';
+import { SKILL_FILES, skillText, skillZip } from './skill.mjs';
 
 export const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** This version of VIK (app/package.json). */
@@ -256,6 +257,17 @@ export async function startServer(o) {
       const reply = (o) => { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ farms: farms.list(), ...o })); };
       if (!add) return reply({});
       farms.add(add).then((id) => reply({ added: id }), (e) => reply({ error: e.message }));
+      return;
+    }
+    // the skill that lets any AI assistant draft an agent (Guide → "Draft with an AI assistant"), to download
+    const skill = /^\/skill\/(.+)$/.exec(path);
+    if (skill && Object.hasOwn(SKILL_FILES, skill[1])) {
+      try {
+        const dir = join(APP_DIR, 'skills', 'vik-agent');
+        const body = skill[1].endsWith('.zip') ? skillZip(dir) : skillText(dir);
+        res.writeHead(200, { 'content-type': SKILL_FILES[skill[1]], 'content-disposition': `attachment; filename="${skill[1]}"`, 'cache-control': 'no-store' });
+        res.end(body);
+      } catch (e) { log(`✖ the skill to download: ${e.message}`); res.writeHead(404); res.end(); }
       return;
     }
     if (path.startsWith('/public/')) {

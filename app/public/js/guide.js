@@ -31,6 +31,8 @@ async function blocksOf(id) {
 function link(href, children) {
   let m;
   if (/^https:\/\//i.test(href)) return h('a', { href, target: '_blank', rel: 'noopener', class: 'ext' }, children);
+  // download:<file>: a file the studio gives (/skill/…, app/src/skill.mjs), saved where you choose
+  if ((m = /^download:([a-z0-9][a-z0-9.-]*)$/.exec(href))) return h('a', { href: `/skill/${m[1]}`, download: m[1], class: 'btn download' }, children);
   if ((m = /^view:([a-z]+)$/.exec(href))) {
     const view = m[1];
     return h('a', { href: `#${view}`, class: 'go', onclick: (e) => { e.preventDefault(); deps.show(view); } }, children);
