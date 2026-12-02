@@ -182,6 +182,9 @@ function buildMenu() {
         ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Quit' }]),
       ],
     },
+    // Undo, cut, copy, paste, select all. On macOS the keyboard shortcuts (Cmd+C, Cmd+V…) only work through these
+    // menu items: without them, nothing can be copied or pasted in the studio's fields
+    { role: 'editMenu' },
     {
       label: 'View',
       submenu: [

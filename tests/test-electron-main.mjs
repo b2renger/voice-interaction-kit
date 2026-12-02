@@ -97,6 +97,8 @@ check(await ask(base + '/', 'clipboard-sanitized-write') && !(await ask('https:/
 // the menus
 const labels = JSON.stringify(st.menu || []);
 check(/Engine/.test(labels) && /Simulated/.test(labels) && /models folder/.test(labels) && /agents folder/.test(labels) && /Copy address for clients/.test(labels), 'menus: engine, folders (agents, models), clients address');
+const edit = (st.menu || []).findIndex((m) => m.role === 'editMenu');
+check(edit > 0 && (st.menu[edit + 1] || {}).label === 'View', 'menus: an Edit menu (copy, paste…: on macOS, Cmd+C and Cmd+V only work through it), before View', (st.menu || []).map((m) => m.label || m.role));
 {
   const electron = require('electron');
   const item = st.menu.find((m) => m.label === 'Files').submenu.find((i) => i.label === 'Check for updates…');
