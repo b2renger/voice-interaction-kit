@@ -4,7 +4,9 @@ The studio is the brain: it listens, decides and speaks. **Clients** are the fac
 
 ## The address
 
-Clients connect to the address shown in **Settings → Clients** (`ws://localhost:8790/events` by default), on this computer. The studio's window must stay open.
+Clients connect to the address shown in **Settings → Clients** (`ws://localhost:8770/events` by default), on this computer. The studio's window must stay open.
+
+A patch or sketch made with VIK 3.8.6 or earlier uses `ws://localhost:8790/events`: change it to the address above.
 
 ## What clients get
 
@@ -73,7 +75,7 @@ The **VoiceAgent** op connects a patch to the studio. Paste the op's code in a n
 Start from the [examples](https://github.com/b2renger/voice-interaction-kit/tree/main/examples). Open them through a local web server (VS Code's Live Server, or `npx serve`) or the p5.js web editor: a page opened by double-click is refused. The heart of it:
 
 ```js
-const ws = new WebSocket('ws://localhost:8790/events');
+const ws = new WebSocket('ws://localhost:8770/events');
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.type === 'state') { /* m.state: listening, thinking… */ }

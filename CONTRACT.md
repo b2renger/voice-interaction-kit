@@ -130,7 +130,9 @@ On the Gemini side, an open session cannot change persona, voice or turn rules. 
 
 ## The clients protocol (the hub)
 
-Any page can follow the conversation and drive it through one WebSocket: `ws://localhost:8790/events` (VIK menu **Engine → Copy address for clients**). The cables op, the examples in [`examples/`](examples/) and your own pages all use it.
+Any page can follow the conversation and drive it through one WebSocket: `ws://localhost:8770/events` (VIK menu **Engine → Copy address for clients**). The cables op, the examples in [`examples/`](examples/) and your own pages all use it.
+
+The default port is 8770 since the version after 3.8.6 (it was 8790, which ComfyQ Render's MCP server also uses on the same computer). When the port is taken, the studio takes the next free one up to 8779, and **Settings → Clients** shows the address in use. A patch or sketch saved with `ws://localhost:8790/events` needs its address changed once.
 
 Allowed pages: those served from this computer (`http://localhost:*`, `http://127.0.0.1:*`), cables.gl and the p5.js web editor (`allowedOrigins` in `config.json`): any patch or sketch from those sites, in a browser of this computer, can connect, and receives everything said during a conversation. A program of this computer sends no origin and is accepted too, here and on the studio's own addresses: VIK cannot tell it from the studio. Requests must be named `127.0.0.1` or `localhost` (a web page whose name was pointed at this computer is refused), unless `host` in `config.json` opens the server to the network. A page opened by double-click (`file://`) is refused: the browser hides where it comes from, so it could be any website. Open it through a local web server instead (VS Code's Live Server, or `npx serve`).
 
@@ -159,7 +161,7 @@ Every client sees the same conversation, and any of them can drive it. The mic a
 
 ## The audio protocol (studio ↔ local engine)
 
-The studio streams the mic to the local engine and plays its voice through a WebSocket: `ws://localhost:8790/voice`. Clients never use it: they use the hub. The app only accepts its own page there.
+The studio streams the mic to the local engine and plays its voice through a WebSocket: `ws://localhost:8770/voice`. Clients never use it: they use the hub. The app only accepts its own page there.
 
 **The browser sends:**
 

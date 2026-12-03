@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 
 export function loadConfig(file) {
   const base = {
-    port: 8790, host: '127.0.0.1', download: 'http', warmup: true,
+    port: 8770, host: '127.0.0.1', download: 'http', warmup: true,
     // where the voices QVAC serves only peer-to-peer (blocked by many school networks) are downloaded over HTTPS:
     // the "models" release (.github/workflows/models.yml), or a folder on the school's own web server; "" = none
     modelMirror: 'https://github.com/b2renger/voice-interaction-kit/releases/download/models/',
