@@ -134,7 +134,7 @@ const VoiceCore = (function () {
     apiKey: '',
     tokenUrl: '',                     // e.g. http://localhost:8787/token (token server)
     geminiEndpoint: '',               // advanced: another WebSocket address (proxy, tests)
-    serverUrl: 'ws://localhost:8790/voice',
+    serverUrl: 'ws://localhost:8770/voice',
   };
 
   /** The settings a running session cannot take without restarting. */

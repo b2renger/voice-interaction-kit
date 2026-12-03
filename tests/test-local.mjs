@@ -218,7 +218,7 @@ check(plain.id === 'plain', 'the test agent "Plain" (no pattern) is created thro
   // the examples, served over HTTP (a double-clicked file is refused) and pointed at this test server
   const serveExample = (p) => p.route('**/examples/**/*.js', async (route) => {
     const res = await route.fetch();
-    await route.fulfill({ response: res, body: (await res.text()).replace('ws://localhost:8790/events', hubUrl) });
+    await route.fulfill({ response: res, body: (await res.text()).replace('ws://localhost:8770/events', hubUrl) });
   });
   const html = await browser.newPage();
   html.on('pageerror', (e) => errors.push('html example: ' + e));

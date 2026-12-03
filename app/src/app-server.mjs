@@ -48,7 +48,7 @@ export async function startServer(o) {
   const config = o.config;
   const log = o.log || ((m) => console.log(`[${new Date().toLocaleTimeString('en-GB')}] ${m}`));
   const host = String(o.host || config.host || '127.0.0.1');
-  const wanted = Number(o.port || config.port || 8790);
+  const wanted = Number(o.port || config.port || 8770);
   const store = createAgentStore({
     dir: o.agentsDir || mkdtempSync(join(tmpdir(), 'vik-agents-')),
     examples: join(APP_DIR, 'agents'),

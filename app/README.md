@@ -130,7 +130,7 @@ You need **Node.js 22.17 or later** on the build machine, not on the students' m
 npm run start:mock   # the app with the simulated engine
 npm run selftest     # checks QVAC without a window: loads the models, makes the voice speak, listens back to it,
                      # asks Smart Turn whether the sentence is finished, asks for a reply (selftest-*.wav)
-npm run server       # the server alone, without a window (the studio in a browser: http://localhost:8790)
+npm run server       # the server alone, without a window (the studio in a browser: http://localhost:8770)
 npm run server:mock
 ```
 
@@ -283,7 +283,7 @@ In **Settings → Gemini Live**, the token server = `http://localhost:8787/token
 
 ## Clients: cables.gl, p5.js, your own pages
 
-Any number of clients can follow the conversation and drive it, at the same time, through `ws://localhost:8790/events` (**Settings → Clients**, or the menu **Engine → Copy address for clients**). They get the states, the words, the levels, the choices and the mood, and what the agent decided: the pattern, the entry, the stage, and the **signals** its patterns send (`show-artwork: Water Lilies`). They send Start, Stop, Interrupt, a typed message, context, a choice, and **signals** of their own (a sensor, a button: the agent's patterns "when a client sends this signal" answer them). In **Talk**, **Send a signal…** does the same by hand.
+Any number of clients can follow the conversation and drive it, at the same time, through `ws://localhost:8770/events` (**Settings → Clients**, or the menu **Engine → Copy address for clients**). They get the states, the words, the levels, the choices and the mood, and what the agent decided: the pattern, the entry, the stage, and the **signals** its patterns send (`show-artwork: Water Lilies`). They send Start, Stop, Interrupt, a typed message, context, a choice, and **signals** of their own (a sensor, a button: the agent's patterns "when a client sends this signal" answer them). In **Talk**, **Send a signal…** does the same by hand.
 
 - **cables.gl**: the `VoiceAgent` op, see [`../cables/README.md`](../cables/README.md). From cables.gl online, Chrome may ask for permission to access the "local network": accept it.
 - **p5.js, or a plain web page**: start from [`../examples/`](../examples/). Open them through a local web server (VS Code's Live Server, `npx serve`) or the p5.js web editor: a page opened by double-click is refused.

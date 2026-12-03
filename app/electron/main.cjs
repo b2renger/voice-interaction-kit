@@ -394,7 +394,7 @@ async function start() {
 if (SQUIRREL) {
   // Windows install, update or uninstall: nothing else to do.
 } else if (!app.requestSingleInstanceLock()) {
-  // One app at a time: the models and port 8790 cannot be shared.
+  // One app at a time: the models and port 8770 cannot be shared.
   app.quit();
 } else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

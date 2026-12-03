@@ -1,6 +1,6 @@
 # Examples: your own clients for the VIK studio
 
-The VIK studio is the brain: it listens, decides and speaks, with its agent (persona, knowledge, patterns). Any page can follow that conversation and drive it through one WebSocket, `ws://localhost:8790/events`. These two examples are starting points: copy one, then change everything.
+The VIK studio is the brain: it listens, decides and speaks, with its agent (persona, knowledge, patterns). Any page can follow that conversation and drive it through one WebSocket, `ws://localhost:8770/events`. These two examples are starting points: copy one, then change everything.
 
 | folder | what it shows |
 |---|---|
@@ -23,7 +23,7 @@ Why not a double-click? A page opened from a file (`file://`) gives no origin to
 ## The lines that matter
 
 ```js
-const ws = new WebSocket('ws://localhost:8790/events');
+const ws = new WebSocket('ws://localhost:8770/events');
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.type === 'hello') { /* the conversation as it is now: m.state, m.name, m.choices… */ }

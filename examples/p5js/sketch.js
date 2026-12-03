@@ -6,7 +6,7 @@
 // Click: start or stop the conversation. Keys 1, 2, 3: tell the agent which room the visitor is in.
 // Key S: send the signal "visitor-near" (what a sensor would send: the agent's patterns can answer it).
 // All the messages: CONTRACT.md, "The clients protocol".
-const APP = 'ws://localhost:8790/events';   // VIK menu: Engine → Copy address for clients
+const APP = 'ws://localhost:8770/events';   // VIK menu: Engine → Copy address for clients
 
 // One colour per state, the same as the VIK window
 const COLORS = {
