@@ -8,7 +8,8 @@
 const COMMANDS = new Set(['start', 'stop', 'interrupt', 'text', 'context', 'choose', 'tool.result', 'signal', 'language']);
 const MAX_TEXT = 20000;
 
-export function createHub(log = () => {}) {
+/** onInfo({oscIn}): the studio says which agent it shows ('' when it closes): the server listens for /vik/start on its port. */
+export function createHub(log = () => {}, { onInfo = null } = {}) {
   let brain = null;
   const clients = new Set();
   const snap = { name: '', engine: null, state: 'idle', stage: '', language: '', userText: '', botText: '', question: '', choices: [], mood: 'neutral', status: '', levels: { user: 0, bot: 0 } };
@@ -34,7 +35,10 @@ export function createHub(log = () => {}) {
   function fromBrain(m) {
     if (m.type === 'event' && m.event && typeof m.event.type === 'string') { fold(m.event); broadcast(m.event); }
     else if (m.type === 'levels') { snap.levels = { user: Number(m.user) || 0, bot: Number(m.bot) || 0 }; broadcast({ type: 'levels', ...snap.levels }); }
-    else if (m.type === 'info') { snap.name = String(m.name || ''); snap.engine = m.engine || snap.engine; broadcast(hello()); }
+    else if (m.type === 'info') {
+      snap.name = String(m.name || ''); snap.engine = m.engine || snap.engine; broadcast(hello());
+      if (onInfo) onInfo({ oscIn: String(m.oscIn || '') });     // the agent's OSC port: the server listens for /vik/start
+    }
   }
 
   function fromClient(ws, m) {
@@ -64,6 +68,7 @@ export function createHub(log = () => {}) {
         brain = null;
         snap.state = 'idle'; snap.levels = { user: 0, bot: 0 };
         broadcast(hello());
+        if (onInfo) onInfo({ oscIn: '' });                      // no studio: nothing to start
       });
       broadcast(hello());
     },
@@ -73,6 +78,8 @@ export function createHub(log = () => {}) {
       ws.on('close', () => clients.delete(ws));
       ws.sendJson(hello());
     },
+    /** A command for the studio, from the server itself (OSC /vik/start, /vik/stop): as a client's. false: no studio. */
+    command(c) { if (!brain) return false; brain.sendJson({ type: 'command', command: c }); return true; },
     close() { for (const c of clients) c.close(1001, 'server shutting down'); if (brain) brain.close(1001, 'server shutting down'); },
   };
 }

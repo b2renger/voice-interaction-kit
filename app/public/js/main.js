@@ -177,7 +177,7 @@ onChange((what, detail) => {
     if (detail === 'name') hub.info();
     if (detail === 'name' || detail === 'title') refreshAgentTitle();
     if (['tables', 'interactions'].includes(detail) && settings().engine === 'gemini') pushSettings(600);
-    if (['engine', 'llm', 'llmUrl', 'llmModel', 'localLlm', 'localAsr'].includes(detail)) { hub.info(); if (detail === 'llm' || detail === 'llmUrl') pushSettings(0); }
+    if (['engine', 'llm', 'llmUrl', 'llmModel', 'localLlm', 'localAsr', 'oscIn'].includes(detail)) { hub.info(); if (detail === 'llm' || detail === 'llmUrl') pushSettings(0); }
   } else if (what === 'saved') {
     const el = $('#saved');
     el.className = `saved${detail.status === 'error' ? ' err' : ''}`;

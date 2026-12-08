@@ -340,10 +340,10 @@
       <div class="group">
         <header><h2>Clients</h2><p>cables.gl, p5.js and web pages follow the conversation at this address, on this computer.</p></header>
         <div class="row"><span class="addr" id="clientsAddr">…</span><button class="btn" id="copyAddr" type="button">Copy</button></div>
-        <label class="check" style="margin-top:10px"><input type="checkbox" data-k="clientsMayStart"> Clients may start a conversation, and so open the microphone</label>
+        <label class="check" style="margin-top:10px"><input type="checkbox" data-k="clientsMayStart"> Clients may start a conversation, and so open the microphone (OSC <code>/vik/start</code> too)</label>
         <p class="hint">While a conversation runs, every client connected here receives everything said, the person's words and the agent's replies, and can stop it, interrupt it, type and send signals. Off, a client's Start is refused: only someone at this window starts a conversation. On, a patch or sketch can start listening at any moment, for an installation that starts by itself. The pages that may connect are listed in config.json ("allowedOrigins"): by default cables.gl, the p5.js editor and the pages of this computer, so any patch or sketch from those sites can connect while VIK is open. Programs on this computer are not asked where they come from: any of them, or another account on this computer, can follow a conversation and change the agents. <a href="#guide/clients" class="help" data-guide="clients#who-can-connect">Who can connect</a></p>
       </div>
-      <div class="group" data-show="local">
+      <div class="group">
         <header><h2>OSC</h2><p>Out: the patterns' "Send OSC" messages, to ArtLux, an Arduino, a show controller. In: the messages of sensors and buttons, whose values the agent knows and its patterns react to.</p></header>
         <label class="field" style="max-width:420px"><span>Send to</span><input type="text" data-k="oscTo" placeholder="127.0.0.1:10000" autocomplete="off"></label>
         <p class="hint" style="margin-top:8px">One or more <code>address:port</code>, separated by commas. 127.0.0.1 is this computer; ArtLux listens on port 10000.</p>

@@ -256,14 +256,16 @@ function connectHub(agent) {
   let ws = null;
   let levels = '';
   const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
-  const info = () => { const s = settings(); send({ type: 'info', name: s.name || '', engine: s.engine }); };
+  // oscIn: the server listens on the agent's OSC port for /vik/start and /vik/stop, conversation or not
+  const info = () => { const s = settings(); send({ type: 'info', name: s.name || '', engine: s.engine, oscIn: s.oscIn || '' }); };
   const command = (c) => {
     if (c.type === 'start') {
       if (agent.active || agent.state === 'connecting') return;   // already on: a second Start must not cut it off
       // a client opens the microphone only if the agent allows it (Settings → Clients)
       if (!settings().clientsMayStart) {
-        const message = 'A client asked to start a conversation: this agent does not let clients open the microphone (Settings → Clients).';
-        banner('warn', 'A client (a cables.gl patch, a p5.js sketch, a page) asked to start a conversation. Clients may not open the microphone: allow it in Settings → Clients.');
+        const who = c.via === 'osc' ? 'An OSC message (/vik/start)' : 'A client (a cables.gl patch, a p5.js sketch, a page)';
+        const message = `${c.via === 'osc' ? 'An OSC message' : 'A client'} asked to start a conversation: this agent does not let clients open the microphone (Settings → Clients).`;
+        banner('warn', `${who} asked to start a conversation. Clients may not open the microphone: allow it in Settings → Clients.`);
         send({ type: 'event', event: { type: 'error', code: 'start-refused', message, fatal: false } });
         return;
       }

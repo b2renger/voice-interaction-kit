@@ -17,7 +17,7 @@ Clients connect to the address shown in **Settings → Clients** (`ws://localhos
 
 ## What clients send
 
-Start, Stop, Interrupt, a typed message, a choice, context ("the visitor is in room 2"), the conversation's language (a language button: `{type:'language', language:'fr'}`), and **signals** of their own. **Start** only works if this computer allows it: see [Who can connect](#who-can-connect).
+Start, Stop, Interrupt, a typed message, a choice, context ("the visitor is in room 2"), the conversation's language (a language button: `{type:'language', language:'fr'}`), and **signals** of their own. **Start** only works if this computer allows it: see [Who can connect](#who-can-connect). A button can also start and stop it with OSC: see [Start and stop with OSC](#sensors-and-buttons-osc-in).
 
 ## Who can connect
 
@@ -57,10 +57,11 @@ In [Talk](view:talk), "Why it answered" shows each message sent, and where it we
 
 An Arduino, a phone app or a show controller can send OSC to VIK: a temperature, a distance, a button, a tag. The agent then knows the values, and its patterns react to them.
 
-- **Where they arrive:** in [Settings](view:settings), under **OSC**, **Listen on port** (for example `9000`). VIK listens during a conversation, and the list below the port shows the latest value of each address. The first time, Windows asks whether VIK may use the network: allow it, or the messages of another computer or an Arduino never arrive.
+- **Where they arrive:** in [Settings](view:settings), under **OSC**, **Listen on port** (for example `9000`). VIK listens as long as the studio is open with this agent; during a conversation, the list below the port shows the latest value of each address. The first time, Windows asks whether VIK may use the network: allow it, or the messages of another computer or an Arduino never arrive.
 - **The agent knows the values.** The language model reads the latest value of each address before every reply: "is it warm in here?" gets the temperature. Say in the persona what each address means: "/arduino/temp is the room's temperature in degrees Celsius".
 - **Anything on the network can send.** OSC has no password and does not say who sends: while VIK listens, any computer, phone or board of the same network can send a value, and the language model will read it like the others (the latest value of up to 30 addresses, 100 characters each). That is what lets an Arduino talk to the agent without any setup, and it is meant to be so. It also means someone on that network could put words in front of the agent. Leave **Listen on port** empty when you use no sensor, and use a network you trust for an installation.
 - **A pattern reacts.** Its **When** is **an OSC message arrives at** an address: any message (a button), or the value going above or below a number (a sensor). It fires when the value crosses the line, and again only once it has gone back a little, so a temperature hovering around 28 does not repeat itself. The agent speaks at the next pause, when it has finished and nobody is talking. `{value}` is the message's value and `{address}` its address, in a line to say, an instruction, or an OSC message sent back.
+- **Start and stop with OSC.** `/vik/start` starts the conversation and `/vik/stop` stops it, like **Start** and **Stop**, even when no conversation runs: a button on an ESP32 can open the conversation when a visitor arrives. With no value or `1`; a `0` (a button released) does nothing. `/vik/start` works only if **Clients may start a conversation** is ticked, in [Settings](view:settings) under **Clients**, as for a client's Start. With Gemini Live too.
 
 Together, they make a conversation with the room: the temperature passes 28, the agent says so and asks whether to turn on the fan, "yes please" sends `/arduino/fan 1`. This example, with its Arduino and ESP32 sketches and a script that plays the board when you have none, is in the [examples](https://github.com/b2renger/voice-interaction-kit/tree/main/examples/arduino-osc).
 

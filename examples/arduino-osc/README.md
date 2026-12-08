@@ -75,11 +75,12 @@ The router may give the board another address when it reconnects. If the LED sto
 - **A sensor:** send its value to VIK's port under an address of your choice (`/plant/moisture`). Say in the persona what it means and its unit: "/plant/moisture is the soil's moisture, from 0 (dry) to 100 (soaked)".
 - **A threshold:** a pattern **When an OSC message arrives at** `/plant/moisture`, **the value goes below** `20`, then **Answer** with an instruction such as "The soil is dry ({value}). Say it as the plant would, and ask to be watered."
 - **A button:** send `1` when it is pressed, `0` when it is released, and use **the value goes above** `0.5`: one reply per press. **Any message** is right for a board that sends only on presses, never for a sensor that streams.
+- **A button that starts the conversation:** send `/vik/start` (and `/vik/stop` to end it), with no value or `1`. Tick **Settings ▸ Clients ▸ Clients may start a conversation** first.
 - **Back to the board:** **Send OSC** in any pattern, with `{value}` if you want to send the value received back.
 
 ## When nothing happens
 
-- **Settings ▸ OSC lists nothing.** VIK listens only during a conversation: click **Start**. Check the port, and that the board (or the fake one) sends to this computer's address. With a real board, allow VIK in the Windows firewall (Windows Security, Firewall & network protection, Allow an app through firewall).
+- **Settings ▸ OSC lists nothing.** The values show during a conversation: click **Start**. Check the port, and that the board (or the fake one) sends to this computer's address. With a real board, allow VIK in the Windows firewall (Windows Security, Firewall & network protection, Allow an app through firewall).
 - **"OSC: VIK cannot listen (port 9000 is already used by another program)".** Choose another port, in VIK and in the sketch (`VIK_PORT`).
 - **The value is listed, but the agent says nothing at 28 °C.** Check in **Interactions** that **Too warm** is on and its address is exactly the one listed (OSC addresses are case-sensitive). It fires only on the crossing: if the room was already above 28 °C at **Start**, it speaks at the first message, then waits for the temperature to go down and up again.
 - **The agent offers the fan, but the LED stays off.** "Why it answered" shows where `/arduino/fan` went: if it says "not sent", fill **Send to**. Check the board's address and port in **Send to**, and its serial monitor (9600 baud) for `fan 1`.

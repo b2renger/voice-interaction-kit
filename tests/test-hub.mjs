@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, check, summary, until } from './helpers.mjs';
 
+process.env.VIK_OSC_IN_HOST ||= '127.0.0.1';         // OSC in: this computer only (the tests)
 const src = (f) => pathToFileURL(join(ROOT, 'app', 'src', f)).href;
 const { startServer } = await import(src('app-server.mjs'));
 const { loadConfig } = await import(src('config.mjs'));
@@ -104,6 +105,78 @@ check(await upgrade('/brain', 'https://cables.gl') === 403, 'only the lab window
 check(await upgrade('/brain', `http://127.0.0.1:${srv.port}`) === 101, 'the lab window page may');
 check(await upgrade('/voice', 'https://cables.gl') === 403, '/voice (the lab window\'s audio): not another page, which could take over the conversation');
 check(await upgrade('/voice', `http://127.0.0.1:${srv.port}`) === 101, '/voice: the lab window page may');
+
+// — OSC /vik/start and /vik/stop: the server listens on the agent's port (the studio says which), conversation or not —
+{
+  const { createOscIn, encodeOsc, oscArgs } = await import(src('osc.mjs'));
+  const dgram = await import('node:dgram');
+  const freePort = () => new Promise((r) => { const s = dgram.createSocket('udp4'); s.bind(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  const tx = dgram.createSocket('udp4');
+  const osc = (port, address, value) => new Promise((r) => tx.send(encodeOsc(address, oscArgs(value)), port, '127.0.0.1', r));
+  const bindable = (port) => new Promise((r) => { const s = dgram.createSocket('udp4'); s.once('error', () => r(false)); s.bind(port, '127.0.0.1', () => s.close(() => r(true))); });
+
+  // one socket per port, shared
+  const shared = createOscIn();
+  const p1 = await freePort();
+  const got1 = []; const got2 = [];
+  const s1 = shared.listen(p1, (m) => got1.push(m.address), () => {});
+  const s2 = shared.listen(p1, (m) => got2.push(m.address), () => {});
+  await new Promise((r) => setTimeout(r, 100));
+  await osc(p1, '/x', '1');
+  await until(() => got1.length && got2.length, 2000);
+  s1.close();
+  await osc(p1, '/y', '1');
+  await until(() => got2.length === 2, 2000);
+  const stillBusy = await bindable(p1);
+  s2.close();
+  await new Promise((r) => setTimeout(r, 100));
+  check(got1.join() === '/x' && got2.join() === '/x,/y' && !stillBusy && await bindable(p1), 'OSC in: two listeners share one port; it is free again when the last one leaves', { got1, got2, stillBusy });
+  const holder = dgram.createSocket('udp4');
+  await new Promise((r) => holder.bind(0, '127.0.0.1', r));
+  const held = await new Promise((r) => { shared.listen(holder.address().port, () => {}, (e) => r(e.code)); setTimeout(() => r('no error'), 1500); });
+  holder.close();
+  check(held === 'EADDRINUSE', 'OSC in: a port another program holds is said (EADDRINUSE)', held);
+
+  // the studio says the agent's port: /vik/start and /vik/stop become its commands
+  const brain3 = open('/brain');
+  await brain3.ready;
+  const port = await freePort();
+  brain3.send({ type: 'info', name: 'Ada', engine: 'local', oscIn: String(port) });
+  await new Promise((r) => setTimeout(r, 300));
+  const commands = () => brain3.msgs.filter((m) => m.type === 'command').map((m) => m.command);
+  await osc(port, '/vik/start', '');
+  await until(() => commands().length >= 1, 2000);
+  await osc(port, '/vik/start', '0');                         // a button released
+  await osc(port, '/somewhere/else', '1');
+  await osc(port, '/vik/stop', '1');
+  await until(() => commands().length >= 2, 2000);
+  await new Promise((r) => setTimeout(r, 200));
+  check(JSON.stringify(commands()) === JSON.stringify([{ type: 'start', via: 'osc' }, { type: 'stop', via: 'osc' }]),
+    'OSC: /vik/start and /vik/stop reach the studio as its Start and Stop (with the agent\'s port, no conversation needed); a 0, another address: nothing', commands());
+
+  // a conversation listening on the same port: it gets the values, and /vik/stop still works
+  const voice = open('/voice');
+  await voice.ready;
+  voice.send({ type: 'start', settings: { name: 'Ada', persona: 'A test.', oscIn: String(port), agent: '' } });
+  await until(() => voice.last('ready'), 5000);
+  await new Promise((r) => setTimeout(r, 200));
+  await osc(port, '/arduino/temp', '21.5');
+  const heard = await until(() => voice.msgs.find((m) => m.type === 'osc.in' && m.address === '/arduino/temp'), 3000);
+  const n = commands().length;
+  await osc(port, '/vik/stop', '');
+  await until(() => commands().length > n, 2000);
+  check(heard && !voice.msgs.some((m) => m.type === 'error' && m.code === 'osc') && commands().length === n + 1,
+    'OSC: a conversation listens on the same port (no "port used"): it gets the values, and /vik/stop still reaches the studio', { heard, errors: voice.msgs.filter((m) => m.type === 'error') });
+  voice.ws.close();
+  await new Promise((r) => setTimeout(r, 200));
+
+  // the agent stops listening (or the studio closes): the port is free
+  brain3.send({ type: 'info', name: 'Ada', engine: 'local', oscIn: '' });
+  await new Promise((r) => setTimeout(r, 200));
+  check(await bindable(port), 'OSC: no port in the agent\'s settings: the server listens no more', port);
+  brain3.ws.close();
+  tx.close();
+}
 
 for (const c of [a, b]) c.ws.close();
 await srv.close();

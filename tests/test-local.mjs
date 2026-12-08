@@ -215,6 +215,32 @@ check(plain.id === 'plain', 'the test agent "Plain" (no pattern) is created thro
   await fire('Stop');
   check(await until(async () => (await labState()) === 'ended' && (await port('State')) === 'ended', 4000), 'op: "Stop" stops the conversation', [await labState(), await port('State')]);
 
+  // OSC /vik/start and /vik/stop (an ESP32's button): the studio gives the server the agent's port, conversation or not
+  {
+    const dgram = await import('node:dgram');
+    const { encodeOsc, oscArgs } = await import('../app/src/osc.mjs');
+    const oscPortIn = await new Promise((r) => { const s = dgram.createSocket('udp4'); s.bind(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+    const tx = dgram.createSocket('udp4');
+    const oscSend = (address, value) => new Promise((r) => tx.send(encodeOsc(address, oscArgs(value)), oscPortIn, '127.0.0.1', r));
+    await lab.evaluate(async (p) => { const s = await import('/public/js/state.js'); s.set('oscIn', String(p)); }, oscPortIn);
+    await sleep(500);
+    await oscSend('/vik/start', '1');
+    const oscStarted = await until(async () => ['listening', 'hearing', 'thinking', 'speaking'].includes(await labState()), 8000);
+    await sleep(500);
+    await oscSend('/vik/stop', '');
+    const oscStopped = await until(async () => (await labState()) === 'ended', 4000);
+    check(oscStarted && oscStopped, 'OSC: /vik/start starts the conversation in the studio, /vik/stop stops it (the agent listens on its port)', await labState());
+    const allowed = (v) => lab.evaluate((on) => { const el = document.querySelector('[data-k="clientsMayStart"]'); el.checked = on; el.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+    await allowed(false);
+    await sleep(300);
+    await oscSend('/vik/start', '1');
+    const refused = await until(() => lab.evaluate(() => /An OSC message \(\/vik\/start\) asked to start a conversation/.test(document.querySelector('#banner').textContent)), 3000);
+    check(refused && (await labState()) === 'ended', 'OSC: /vik/start refused while "Clients may start a conversation" is off, and the studio says it came from OSC', await labState());
+    await allowed(true);
+    await lab.evaluate(async () => { const s = await import('/public/js/state.js'); s.set('oscIn', ''); });
+    tx.close();
+  }
+
   // the examples, served over HTTP (a double-clicked file is refused) and pointed at this test server
   const serveExample = (p) => p.route('**/examples/**/*.js', async (route) => {
     const res = await route.fetch();
