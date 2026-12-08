@@ -35,7 +35,11 @@ Hearing, deciding and speaking always stay on this computer. With a farm or a se
 
 ## Gemini Live
 
-**Settings → Engine → Gemini Live, online.** Gemini then hears, decides and speaks by itself, at Google, with the persona and the knowledge in its prompt. The patterns don't apply: Gemini improvises. Comparing a designed agent with an improvising one is a good exercise.
+**Settings → Engine → Gemini Live, online.** Gemini then hears, decides and speaks by itself, at Google, with the persona and the knowledge in its prompt.
+
+**The patterns apply too, decided by Gemini.** It gets them in its prompt, and when what the person says matches one, it calls it: VIK then does the pattern's actions (choices, mood, signals, OSC, the stage) and tells Gemini what to say, word for word for a **Say**. **Why it answered** shows each one, "decided by Gemini". The pattern the conversation starts with, and those a client's signal fires, VIK runs itself. Gemini judges by itself when a sentence matches: less strictly than the local decision model, and sometimes not at all. Comparing the two is a good exercise.
+
+Not with Gemini: the patterns kept for some people (Gemini doesn't know who speaks), those an OSC message fires (VIK listens for OSC with the local engine), and **Change voice** and **Change language** (Gemini keeps its voice and language from the start). A pattern changed during a conversation needs a new **Start**.
 
 It needs an API key (from aistudio.google.com) or a token server set up by your teacher. The key stays on this computer.
 

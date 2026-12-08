@@ -37,6 +37,8 @@ A pattern does one or more things, in order:
 
 A **Say** line can be filled from the entry found: write the column names in braces. `A {name}? That's {description}, {price}.` If no column fills a placeholder, the editor says so under the line. `{said}` is what the person said, `{speaker}` who said it ([recognized by their voice](people.md)). Several lines separated by `|`: one is picked at random.
 
+With **Gemini Live**, Gemini decides when a pattern applies, and VIK does the rest: see [Models and engines](models.md#gemini-live).
+
 ## Who
 
 A pattern triggered by speech can be kept for some people: **Who → Only…**, then tick them. They are recognized by their voice, recorded in Settings. Someone else who asks for it is told, kindly, that it is not for them. See [Recognizing people](people.md#patterns-for-some-people).

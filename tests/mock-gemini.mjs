@@ -8,7 +8,8 @@
 //   - an unknown field in a tool response (e.g. "scheduling" outside "response") closes the session (1007).
 // In addition, for the tests:
 //   - the key "silent-key" opens the connection but never finishes the setup (a start that hangs);
-//   - POST /token hands out ephemeral tokens tok-1, tok-2… (like token-server/server.mjs).
+//   - POST /token hands out ephemeral tokens tok-1, tok-2… (like token-server/server.mjs);
+//   - opts.callPattern = {id, entry}: its next reply first calls the studio's run_pattern tool (the agent's patterns).
 import { createServer } from 'node:http';
 import { attachWebSocket } from '../app/src/ws.mjs';
 
@@ -22,6 +23,7 @@ export async function startMockGemini({ port = 0, key = 'test-key', token = 'tok
   const connections = [];  // { auth, constrained, closedBy } for each connection
   const errors = [];       // protocol violations spotted
   let tokenCount = 0;
+  let patternCalls = 0;    // the run_pattern calls made (opts.callPattern)
   const opts = { vad: true, voiceActivity: true, confirmInterrupt: true, turnCompleteAfterInterrupt: true, replyDelay: 250 };
 
   const server = createServer((req, res) => {
@@ -133,6 +135,7 @@ export async function startMockGemini({ port = 0, key = 'test-key', token = 'tok
           if (/CHOICES/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-1', name: 'show_choices', args: { question: 'Which do you prefer?', options: ['Painting', 'Sculpture'] } }] } }));
           if (/MOOD/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-2', name: 'set_mood', args: { mood: 'happy' } }] } }));
           if (/TOOL/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-3', name: 'open_door', args: { room: 'room 2' } }] } }));
+          if (opts.callPattern) { const args = opts.callPattern; opts.callPattern = null; later(100, () => out({ toolCall: { functionCalls: [{ id: `fc-p-${++patternCalls}`, name: 'run_pattern', args } ] } })); }
           if (/GOAWAY/.test(text)) later(50, () => { out({ sessionResumptionUpdate: { newHandle: 'handle-1', resumable: true } }); out({ goAway: { timeLeft: '1s' } }); });
           if (/INTERRUPT_ME/.test(text)) later(700, () => interrupt());
           later(chunks * 60 + 30, () => { st.responding = null; out({ serverContent: { generationComplete: true } }); out({ serverContent: { turnComplete: true } }); });

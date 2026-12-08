@@ -2,7 +2,8 @@
 // (the voice core, common/voice-core.js). docs/DESIGN.md, 5.
 import { $, $$, h, toast, ask, menu, seconds } from './ui.js';
 import { api } from './api.js';
-import { state, settings, valueOf, set, onChange, openAgent, lastAgent, flush, reloadAgent, saveNow } from './state.js';
+import { state, settings, engineSettings, valueOf, set, onChange, openAgent, lastAgent, flush, reloadAgent, saveNow } from './state.js';
+import { initGeminiPatterns, sendSignal } from './gemini-patterns.js';
 import { initTalk, banner, followLoading } from './talk.js';
 import { initKnowledge, renderKnowledge } from './knowledge.js';
 import { initInteractions, renderInteractions } from './interactions.js';
@@ -19,7 +20,7 @@ import { initVoices } from './voices.js';
 // ———————————————————————————— the conversation ————————————————————————————
 $('#geminiVoices').replaceChildren(...VoiceCore.GEMINI_VOICES.map(([n, c]) => h('option', { value: n }, `${n}, ${c}`)));
 $('#localVoices').replaceChildren(...VoiceCore.LOCAL_VOICES.map((v) => h('option', { value: v }, v)));
-const agent = VoiceCore.createVoiceAgent({ settings: settings() });
+const agent = VoiceCore.createVoiceAgent({ settings: engineSettings() });
 window.agent = agent;                                     // for the console and the tests
 const { hub } = initTalk(agent);
 initKnowledge();
@@ -28,6 +29,7 @@ initSettings();
 initMicMeter(agent);
 initOscIn(agent);
 initPeople(agent);
+initGeminiPatterns(agent);
 initUpdates();
 initFolder();
 initZonos((ms) => pushSettings(ms));
@@ -39,7 +41,7 @@ function pushSettings(delay = 0) {
   clearTimeout(pushTimer);
   const run = () => {
     pushTimer = 0;
-    const r = agent.update(settings());
+    const r = agent.update(engineSettings());
     if (r && r.needsRestart) banner('warn', 'This setting needs a new start: click Stop, then Start.');
   };
   if (delay) pushTimer = setTimeout(run, delay); else run();
@@ -50,7 +52,7 @@ $('#start').addEventListener('click', () => {
   flush();                                                // the agent's last edits, on disk before it decides
   banner('', '');
   $('#choices').replaceChildren();
-  agent.update(settings());
+  agent.update(engineSettings());
   agent.start();
 });
 $('#stop').addEventListener('click', () => agent.stop());
@@ -73,7 +75,7 @@ $('#signalBtn').addEventListener('click', () => {
   dlg.addEventListener('close', () => {
     if (dlg.returnValue !== 'ok') return;
     if (!agent.active) { banner('warn', 'Click Start first: a signal goes to a running conversation.'); return; }
-    agent.sendSignal($('#signalName').value.trim(), $('#signalValue').value);
+    sendSignal(agent, $('#signalName').value.trim(), $('#signalValue').value);
   }, { once: true });
   dlg.returnValue = '';
   dlg.showModal();

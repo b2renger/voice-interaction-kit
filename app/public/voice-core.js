@@ -1432,6 +1432,23 @@ const VoiceCore = (function () {
       },
       choose: function (option) { return sendText('(The user chose: "' + String(option) + '")'); },
       /**
+       * What a pattern did, when the studio runs it (Gemini: the patterns it calls, app/public/js/gemini-patterns.js):
+       * the same events as the local engine's (ui.choices, ui.mood, signal, osc, stage, decision). false: another type.
+       */
+      announce: function (type, d) {
+        const x = d || {};
+        if (type === 'ui.choices') hooks.ui('choices', { question: String(x.question || ''), options: Array.isArray(x.options) ? x.options : [] });
+        else if (type === 'ui.mood') hooks.ui('mood', { mood: String(x.mood || 'neutral') });
+        else if (type === 'signal') hooks.signal(String(x.name || ''), x.value == null ? '' : x.value);
+        else if (type === 'osc') hooks.osc(x);
+        else if (type === 'stage') hooks.stage(String(x.stage || ''), String(x.from || ''));
+        else if (type === 'decision') hooks.decision(x);
+        else return false;
+        return true;
+      },
+      /** Gemini: asks for a reply now, without a turn of the person's (as the greeting does). false otherwise. */
+      prompt: function (text) { return !!(engine && active && engineName === 'gemini' && engine.clientContent(String(text || ''), true)); },
+      /**
        * Gemini with the setting geminiPeople: the voice of the last turn (16-bit PCM, 16 kHz), for the studio to
        * recognize who spoke (the local engine does it itself). null otherwise, or before any turn.
        */
