@@ -769,7 +769,8 @@ export class Session {
     if (this.oscIn) { this.oscIn.close(); this.oscIn = null; }
     this.oscPort = port;
     if (!port || this.closed || !this.started) return;
-    this.oscIn = listenOsc(port, (m) => this.onOscIn(m.address, m.args), (e) => {
+    // the server's shared listener (osc.mjs createOscIn: /vik/start and /vik/stop listen on the same port), or a socket of its own
+    this.oscIn = (this.engine.listenOsc || listenOsc)(port, (m) => this.onOscIn(m.address, m.args), (e) => {
       this.oscIn = null;
       const why = e.code === 'EADDRINUSE' ? `port ${port} is already used by another program` : e.message;
       this.error('osc', `OSC: VIK cannot listen (${why}). Choose another port in Settings → OSC.`);

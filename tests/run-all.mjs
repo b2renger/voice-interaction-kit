@@ -30,6 +30,7 @@ const SUITES = [
   { name: 'test-voices', args: ['tests/test-voices.mjs'] },
   { name: 'test-network', args: ['tests/test-network.mjs'] },
   { name: 'test-gemini', args: ['tests/test-gemini.mjs'], browser: true },
+  { name: 'test-gemini-patterns', args: ['tests/test-gemini-patterns.mjs'], browser: true },
   { name: 'test-hub', args: ['tests/test-hub.mjs'] },
   { name: 'test-local', args: ['tests/test-local.mjs'], browser: true },
 ];

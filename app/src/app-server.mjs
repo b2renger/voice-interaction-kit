@@ -19,6 +19,8 @@ import { createZonosVoice, withZonos } from './engines/zonos.mjs';
 import { createZonosFiles } from './engines/zonos-files.mjs';
 import { createPeople, voiced, ENROL_SECONDS, MIN_SECONDS } from './speakers/speakers.mjs';
 import { SKILL_FILES, skillText, skillZip } from './skill.mjs';
+import { runPattern } from './gemini.mjs';
+import { sendOsc, createOscIn, oscPort, oscOn } from './osc.mjs';
 
 export const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** This version of VIK (app/package.json). */
@@ -69,7 +71,29 @@ export async function startServer(o) {
   const zonosFiles = createZonosFiles(zonosConfig, APP_DIR, log);   // the in-browser engine and its model, for the window
   const zonos = createZonosVoice(zonosConfig, log, { downloading: () => zonosFiles.downloading() });
   const sessions = new Set();
-  const hub = createHub(log);
+  const oscIn = createOscIn();
+  const hub = createHub(log, { onInfo: (i) => controlOsc(oscPort(i.oscIn)) });
+  /**
+   * /vik/start and /vik/stop, while the studio is open with an agent that listens for OSC (its setting oscIn), not only
+   * during a conversation: they start and stop it like the Start and Stop buttons, through the studio (a start only if
+   * the agent lets clients start one, as a client's "start"). A value of 0 does nothing: a button's release.
+   */
+  let control = null; let controlPort = 0;
+  function controlOsc(port) {
+    if (port === controlPort && control) return;
+    if (control) control.close();
+    control = null; controlPort = port;
+    if (!port) return;
+    control = oscIn.listen(port, (m) => {
+      if (!oscOn(m.args)) return;
+      if (m.address === '/vik/start') hub.command({ type: 'start', via: 'osc' });
+      else if (m.address === '/vik/stop') hub.command({ type: 'stop', via: 'osc' });
+    }, (e) => {
+      control = null;
+      log(`✖ OSC: /vik/start and /vik/stop cannot be heard on port ${port} (${e.code === 'EADDRINUSE' ? 'another program uses it' : e.message})`);
+    });
+    log(`▸ OSC: listening on port ${port} (/vik/start, /vik/stop)`);
+  }
   const farms = createFarmFinder(log);
   // the people recognized by their voice (Settings → People): each agent's own (its people.json), since 3.8
   const peopleStores = new Map();
@@ -239,6 +263,15 @@ export async function startServer(o) {
     // what the models are doing ({text, progress}; text '' = nothing loading): the studio shows it while it loads
     // the models of the agent shown, or a voice it listens to (a conversation gets it in its own messages)
     if (path === '/api/status' && req.method === 'GET') { json(res, 200, lastStatus); return; }
+    // Gemini Live called one of the agent's patterns (or the studio runs the start's, a signal's): what to tell
+    // Gemini, and the events to show (gemini.mjs). The studio's own page only: it can send OSC from this computer
+    const gp = /^\/api\/agents\/([a-z0-9][a-z0-9-]{0,63})\/gemini-pattern$/.exec(path);
+    if (gp && req.method === 'POST') {
+      if (!samePage(req)) { res.writeHead(403); res.end(); return; }
+      readJson(req).then((q) => json(res, 200, runPattern(store.get(gp[1]), q || {}, { sendOsc: (t, a, args) => sendOsc(t, a, args, log) })))
+        .catch((e) => json(res, e.status || 400, { error: e.message }));
+      return;
+    }
     if (path === '/api/prepare' && req.method === 'POST') { readJson(req).then(prepareFor).then((o) => json(res, 200, o), (e) => json(res, 200, { error: e.message })); return; }
     if (path === '/api/voice/test' && req.method === 'POST') { readJson(req).then((q) => testVoice(q, res)).catch((e) => { if (!res.headersSent) json(res, 400, { error: e.message }); }); return; }
     if (handleApi(req, res, path, { store, decide: decideForStudio })) return;
@@ -310,6 +343,7 @@ export async function startServer(o) {
         newConversation: () => { if (engine && engine.newConversation) engine.newConversation(); },
         smartTurn: () => getSmartTurn(),
         peopleFor,                                 // Settings → People: who the agent recognizes by their voice
+        listenOsc: oscIn.listen,                   // OSC in, sharing the port with /vik/start and /vik/stop
         speakerModel: () => getSpeakers(),
       }, prepareLock, log);
       sessions.add(session);
@@ -568,6 +602,7 @@ export async function startServer(o) {
     }),
     async close() {
       for (const s of sessions) s.close('server shutting down');
+      controlOsc(0);                               // the OSC port, free again
       hub.close();
       farms.close();
       sockets.closeAll();                          // the studio's Zonos voice, the clients: server.close() waits for each one

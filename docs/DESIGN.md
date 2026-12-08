@@ -15,7 +15,7 @@
 ```
 
 - **Hearing, deciding and speaking always run on the computer.** Only the replies that a pattern hands to a language model (and the free answers) can go to another computer: an LLM farm on the local network, or an online service, if the person running the studio chooses one.
-- **Gemini Live** stays available as a separate, all-online mode: Gemini hears, decides and speaks by itself. It gets the persona and the knowledge in its prompt, but not the patterns. It is there to compare: a cloud agent next to a designed one.
+- **Gemini Live** stays available as a separate, all-online mode: Gemini hears, decides and speaks by itself. It gets the persona and the knowledge in its prompt, and the patterns: it calls the one a sentence matches (the tool `run_pattern`, app/public/js/gemini-prompt.js), and the studio runs its actions through the server (app/src/gemini.mjs) and tells Gemini what to say. It is there to compare: a cloud agent next to a designed one.
 
 ## 2. Agents
 
@@ -225,4 +225,4 @@ On top of [`CONTRACT.md`](../CONTRACT.md):
 
 - A canvas to draw the stages (the Interactions view shows them as chips, and the patterns per stage).
 - Patterns that remember an answer for later (slot filling), and `silence` patterns (the persona's reprompt line covers silence).
-- The patterns with Gemini Live.
+- With Gemini Live: the patterns kept for some people, those an OSC message fires, Change voice and Change language.

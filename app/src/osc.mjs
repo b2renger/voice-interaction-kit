@@ -131,3 +131,43 @@ export function listenOsc(port, onMessage, onError) {
   s.bind(port, process.env.VIK_OSC_IN_HOST || '0.0.0.0');
   return { close() { if (closed) return; closed = true; try { s.close(); } catch { /* closed */ } } };
 }
+
+/**
+ * OSC in, shared: one socket per port for everyone who listens on it (the conversation's patterns and values, and the
+ * server's /vik/start and /vik/stop), so that two of them never fight for the port. listen(port, onMessage, onError)
+ * → {close()}; the socket closes with its last listener. A port another program holds: onError for each of them.
+ */
+export function createOscIn() {
+  const ports = new Map();       // port → {handle, subs}
+  return {
+    listen(port, onMessage, onError) {
+      let p = ports.get(port);
+      if (!p) {
+        const q = { subs: new Set() };
+        q.handle = listenOsc(port, (m) => { for (const s of q.subs) s.onMessage(m); }, (e) => {
+          if (ports.get(port) === q) ports.delete(port);   // the next listener tries the port again
+          for (const s of [...q.subs]) s.onError(e);
+          q.subs.clear();
+        });
+        ports.set(port, q);
+        p = q;
+      }
+      const sub = { onMessage, onError };
+      p.subs.add(sub);
+      return {
+        close() {
+          if (!p.subs.delete(sub) || p.subs.size) return;
+          if (ports.get(port) === p) ports.delete(port);
+          p.handle.close();
+        },
+      };
+    },
+  };
+}
+
+/** /vik/start 1, /vik/start (no value): yes. /vik/start 0 (a button released), "off", "false": no. */
+export function oscOn(args) {
+  if (!args || !args.length) return true;
+  const v = args[0];
+  return typeof v === 'number' ? v > 0.5 : !['', '0', 'false', 'off', 'no'].includes(String(v).trim().toLowerCase());
+}

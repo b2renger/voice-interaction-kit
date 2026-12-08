@@ -265,7 +265,7 @@ Choose one in **Voice & timing → Voice engine** (it belongs to the agent). A c
 
 ## Using Gemini Live
 
-**Settings → Engine → Gemini Live, online.** Gemini then hears, decides and speaks by itself, with the agent's persona and its knowledge in its prompt; the patterns don't apply. Give it access in one of two ways:
+**Settings → Engine → Gemini Live, online.** Gemini then hears, decides and speaks by itself, with the agent's persona and its knowledge in its prompt. It also gets the patterns, and calls the one that matches a sentence (a tool, `run_pattern`): the studio runs its actions and tells Gemini what to say. Give it access in one of two ways:
 
 **A. An API key** (to test on your own): create one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) and paste it in **Settings → Gemini Live → API key**. It stays on this computer and is never exported.
 

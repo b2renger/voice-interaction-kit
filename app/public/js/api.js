@@ -50,6 +50,8 @@ export const api = {
   // what the models are doing: {text, progress} (text '' when nothing loads)
   status: () => call('GET', '/api/status'),
   decide: (q) => call('POST', '/api/decide', q),
+  // Gemini Live: run one of the agent's patterns ({id, entry} | {start} | {signal}, the stage, what was said)
+  geminiPattern: (id, q) => call('POST', `/api/agents/${enc(id)}/gemini-pattern`, q),
   models: () => call('GET', '/models'),
   farms: (add) => call('GET', `/farms${add ? `?add=${enc(add)}` : ''}`),
   llmModels: (url, key) => call('POST', '/api/llm/models', { url, key }),

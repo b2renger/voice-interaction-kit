@@ -9,6 +9,7 @@
 // settings() merges them into what the voice core runs with.
 import { api } from './api.js';
 import { debounce } from './ui.js';
+import { patternsPrompt, withRunPattern, startsWithPattern } from './gemini-prompt.js';
 
 const D = VoiceCore.DEFAULTS;
 /** This computer's settings: keys, addresses of this computer. They never travel with an agent. */
@@ -63,6 +64,22 @@ export function settings() {
   // Gemini decides by itself: it gets the knowledge in its prompt (the local engine looks it up per sentence)
   if (s.engine === 'gemini' && a) s.persona = withKnowledge(a.body, a.tables);
   s.agent = state.agentId;
+  return s;
+}
+
+/**
+ * The settings the conversation runs with: settings(), and with Gemini, the agent's patterns in its prompt and the
+ * tool it calls (gemini-prompt.js, gemini-patterns.js). The fields show settings(), never these.
+ */
+export function engineSettings() {
+  const s = settings();
+  const a = state.agent;
+  if (s.engine !== 'gemini' || !a) return s;
+  const patterns = patternsPrompt(a);
+  const tools = patterns ? withRunPattern(s.extraTools) : null;
+  if (patterns) s.persona = `${s.persona}\n\n${patterns}`;
+  if (tools) s.extraTools = tools;
+  if (startsWithPattern(a)) s.greeting = '';                 // the start pattern replaces the greeting, as with the local engine
   return s;
 }
 

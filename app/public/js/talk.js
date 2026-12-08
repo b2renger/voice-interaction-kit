@@ -3,6 +3,7 @@
 // follow it and drive it (CONTRACT.md, "The clients protocol").
 import { $, h, seconds, pct } from './ui.js';
 import { api } from './api.js';
+import { sendSignal } from './gemini-patterns.js';
 import { settings, onChange } from './state.js';
 import { onPeople } from './people.js';
 
@@ -164,7 +165,7 @@ export function initTalk(agent) {
       d.kind === 'free' ? h('p', { class: 'note' }, 'No pattern was close enough: the language model answers, with what it knows.') : '',
       d.kind === 'outside' ? h('p', { class: 'note' }, "No pattern was close enough and nothing in the knowledge fits: the agent says it can't help (Persona → Talks about anything is off).") : '',
       others.length ? h('p', { class: 'others' }, `Next: ${others.map((c) => `${c.name}${c.entry ? ` (${c.entry.key})` : ''} ${pct(c.score)}`).join(', ')}`) : '',
-      d.matcher ? h('p', { class: 'note' }, `Stage ${d.stage}, decided by ${d.matcher} in ${d.ms} ms.`) : ''));
+      d.matcher ? h('p', { class: 'note' }, `Stage ${d.stage}, decided by ${d.matcher}${d.matcher === 'Gemini' ? '' : ` in ${d.ms} ms`}.`) : ''));
   });
   // under the turn that caused them; on their own otherwise
   const note = (text) => { if (lastDecision) lastDecision.append(h('p', { class: 'note' }, text)); else add(h('li', { class: 'event' }, text)); };
@@ -255,14 +256,16 @@ function connectHub(agent) {
   let ws = null;
   let levels = '';
   const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
-  const info = () => { const s = settings(); send({ type: 'info', name: s.name || '', engine: s.engine }); };
+  // oscIn: the server listens on the agent's OSC port for /vik/start and /vik/stop, conversation or not
+  const info = () => { const s = settings(); send({ type: 'info', name: s.name || '', engine: s.engine, oscIn: s.oscIn || '' }); };
   const command = (c) => {
     if (c.type === 'start') {
       if (agent.active || agent.state === 'connecting') return;   // already on: a second Start must not cut it off
       // a client opens the microphone only if the agent allows it (Settings → Clients)
       if (!settings().clientsMayStart) {
-        const message = 'A client asked to start a conversation: this agent does not let clients open the microphone (Settings → Clients).';
-        banner('warn', 'A client (a cables.gl patch, a p5.js sketch, a page) asked to start a conversation. Clients may not open the microphone: allow it in Settings → Clients.');
+        const who = c.via === 'osc' ? 'An OSC message (/vik/start)' : 'A client (a cables.gl patch, a p5.js sketch, a page)';
+        const message = `${c.via === 'osc' ? 'An OSC message' : 'A client'} asked to start a conversation: this agent does not let clients open the microphone (Settings → Clients).`;
+        banner('warn', `${who} asked to start a conversation. Clients may not open the microphone: allow it in Settings → Clients.`);
         send({ type: 'event', event: { type: 'error', code: 'start-refused', message, fatal: false } });
         return;
       }
@@ -274,7 +277,7 @@ function connectHub(agent) {
     else if (c.type === 'context') agent.sendContext(c.text);
     else if (c.type === 'choose') { $('#choices').replaceChildren(); agent.choose(c.option); }
     else if (c.type === 'tool.result') agent.sendToolResult(c.id, c.result);
-    else if (c.type === 'signal') agent.sendSignal(c.name, c.value);
+    else if (c.type === 'signal') sendSignal(agent, c.name, c.value);
     else if (c.type === 'language') agent.setLanguage(c.language);
   };
   (function open() {

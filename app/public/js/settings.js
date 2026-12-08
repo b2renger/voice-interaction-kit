@@ -146,9 +146,11 @@ export function initOscIn(agent) {
   let failed = '';
   const render = () => {
     const port = String(settings().oscIn || '').trim();
+    const control = '/vik/start and /vik/stop start and stop the conversation, like Start and Stop (a start only if Clients may start a conversation, below Clients).';
     text.textContent = !port ? 'Empty: VIK does not listen. Sensors and buttons send to this computer\'s address, on this port.'
-      : failed || (!agent.active ? `VIK listens on port ${port} during a conversation: click Start.`
-        : seen.size ? `Listening on port ${port}. The agent knows these values:` : `Listening on port ${port}. Nothing has arrived yet.`);
+      : failed || (settings().engine === 'gemini' ? `VIK listens on port ${port}. With Gemini Live, it hears only these: ${control}`
+        : !agent.active ? `VIK listens on port ${port}. ${control} The values of sensors reach the agent during a conversation.`
+          : seen.size ? `Listening on port ${port}. The agent knows these values:` : `Listening on port ${port}. Nothing has arrived yet.`);
     list.replaceChildren(...[...seen].map(([address, value]) => h('li', {}, h('code', {}, address), h('span', {}, value || '(no value)'))));
   };
   agent.on('osc.in', (ev) => { if (seen.size < 30 || seen.has(ev.address)) seen.set(ev.address, ev.args.map(String).join(' ')); render(); });
