@@ -176,7 +176,14 @@ const VoiceCore = (function () {
     lines.push(String(s.persona || '').trim());
     lines.push('');
     lines.push('Rules: you are talking out loud with a person, in a spoken conversation.');
-    lines.push(`- Always answer in ${LANGUAGES[s.language] || s.language || 'English'}.`);
+    const lang = LANGUAGES[s.language] || s.language || 'English';
+    if (engine === 'gemini') {
+      // Gemini Live hears and picks its language by itself: a French sentence misheard as Spanish got a Spanish reply.
+      // Its native-audio models take the language from the instructions only (Google's wording for it, then ours)
+      lines.push(`- RESPOND IN ${lang.toUpperCase()}. YOU MUST RESPOND UNMISTAKABLY IN ${lang.toUpperCase()}.`);
+      lines.push(`- The person speaks ${lang}. If what you hear sounds like another language, it is most likely ${lang} that you misheard: answer in ${lang}.`);
+      lines.push(`- Never change language by yourself. If the person asks to talk in another language, or keeps talking in one, first ask them, in ${lang}, whether they want to continue in that language, and change only after they clearly say yes.`);
+    } else lines.push(`- Always answer in ${lang}.`);
     if (s.shortAnswers) lines.push('- Short answers: one to three sentences, one question at a time.');
     lines.push('- No lists, no markdown, no emoji: everything you write is spoken out loud.');
     if (s.speakingStyle && engine === 'gemini') lines.push(`- Your way of speaking: ${String(s.speakingStyle).trim()}.`);

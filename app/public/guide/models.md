@@ -41,6 +41,8 @@ Hearing, deciding and speaking always stay on this computer. With a farm or a se
 
 Not with Gemini: the patterns kept for some people (Gemini doesn't know who speaks), those an OSC message fires (VIK listens for OSC with the local engine), and **Change voice** and **Change language** (Gemini keeps its voice and language from the start). A pattern changed during a conversation needs a new **Start**.
 
+**Its language.** Gemini hears and chooses its language by itself, and a French sentence can be heard as Spanish. VIK tells it firmly to answer in the agent's language, to take a sentence that sounds like another language for a mishearing, and to ask before changing language ("Do you want to continue in English?"), changing only after a clear yes. It can still slip now and then: Google offers no other way to hold its newest models to one language. The local engine hears only the agent's language.
+
 It needs an API key (from aistudio.google.com) or a token server set up by your teacher. The key stays on this computer.
 
 > **Data:** on Gemini's free tier, Google may use the conversations to improve its models. Agree on a clear rule about what is said.
