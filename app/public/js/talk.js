@@ -80,7 +80,7 @@ export function initTalk(agent) {
     $('#start').disabled = st === 'connecting';
     $('#interrupt').disabled = !(st === 'thinking' || st === 'speaking');
     if (!live) $('#liveCaption').textContent = '';
-    langPick.disabled = !(live && agent.engine === 'local');
+    langPick.disabled = !live;
     if (!live) showLanguage('');
   });
   agent.on('start', () => { banner('', ''); });

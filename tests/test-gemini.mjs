@@ -120,6 +120,28 @@ check(iEnd < iThink && iThink < iStart && iStart < iBotEnd, 'event order: user.e
   await va(() => window.op.voiceAgent.update({ geminiPeople: false }));
 }
 
+// ---- 3c. the conversation's language: Talk's switch (or a client) changes it, Gemini gets the same rules for it ----------
+{
+  const va = (fn) => page.evaluate(fn);
+  const langs = async () => (await evs()).filter((e) => e.type === 'language');
+  const atStart = (await langs())[0];
+  check(atStart && atStart.language === 'en' && atStart.own === true, 'language (Gemini): announced at the start, the agent\'s own (Talk\'s switch shows it)', atStart);
+  await backToListening();
+  const cc0 = sent('clientContent').length; const n0 = (await langs()).length;
+  check(await va(() => window.op.voiceAgent.setLanguage('fr')) === true, 'language (Gemini): agent.setLanguage(\'fr\') is accepted');
+  const told = await until(() => sent('clientContent').slice(cc0).find((l) => /RESPOND IN FRENCH/.test(JSON.stringify(l.msg))), 3000);
+  const txt = told ? told.msg.clientContent.turns[0].parts[0].text : '';
+  check(told && told.msg.clientContent.turnComplete === false && /language is now French/.test(txt) && /most likely French that you misheard/.test(txt) && /first ask them, in French/.test(txt),
+    'language (Gemini): told as context (no reply asked): now French, with the same rules (misheard, ask before changing)', txt);
+  const now = (await langs()).slice(n0);
+  check(now.length === 1 && now[0].language === 'fr' && now[0].own === false, 'language (Gemini): the event "language" fr (Talk\'s switch, the clients)', now);
+  const cc1 = sent('clientContent').length;
+  await va(() => window.op.voiceAgent.setLanguage(''));
+  const back = await until(() => sent('clientContent').slice(cc1).find((l) => /RESPOND IN ENGLISH/.test(JSON.stringify(l.msg))), 3000);
+  const last = (await langs()).pop();
+  check(back && last.language === 'en' && last.own === true, 'language (Gemini): \'\' brings back the agent\'s own (English)', last);
+}
+
 // ---- 4. text, choices, mood, tools (mic muted for a deterministic run) ------------------------------
 gem.opts.vad = false;
 await set('Mic muted', 1);
