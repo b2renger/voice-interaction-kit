@@ -145,7 +145,7 @@ export async function createQvacEngine(config, log) {
   }
   const M = config.models;
   const st = {
-    asr: null, asrKey: '', asrSrc: String(M.asr.src), llm: null, llmKey: '', llmSrc: String(M.llm.src),
+    asr: null, asrKey: '', asrBase: '', asrSrc: String(M.asr.src), llm: null, llmKey: '', llmSrc: String(M.llm.src),
     tts: null, ttsKey: '', ttsRate: 44100, ttsEngine: 'supertonic', ttsSrc: String(M.tts.src),
     asrClosing: null, asrDrainedAt: 0,
     embed: null, embedTried: false, matcher: null,   // the decision model (EmbeddingGemma), loaded once
@@ -396,18 +396,40 @@ export async function createQvacEngine(config, log) {
         };
         const asrSrc = pick(s.localAsr, M.asr);
         const asrKey = JSON.stringify([asrSrc, asrConfig]);
+        // The language and the detection (vad_params) change in place: QVAC applies them to the loaded model
+        // (asr-ggml reload(): no new whisper context). Another agent, its sensitivities, the conversation's language
+        // then cost no reload. Only another model, the graphics card or the VAD model need a load.
+        const { language, vad_params, ...fixed } = asrConfig;
+        const asrBase = JSON.stringify([asrSrc, fixed]);
         if (asrKey !== st.asrKey) {
-          await asrReleased();                             // the current stream must be released before unloading the model
-          await unload(st.asr);
-          st.asr = null; st.asrKey = '';                   // if the load fails, the next prepare loads again
-          try {
-            st.asr = await load('speech recognition', source(asrSrc, 'whisper'), asrConfig, onProgress);
-          } catch (e) {
-            // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
-            // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
-            if (!asrConfig.contextParams.use_gpu) throw e;
-            log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
-            st.asr = await load('speech recognition', source(asrSrc, 'whisper'), { ...asrConfig, contextParams: { use_gpu: false } }, onProgress);
+          await asrReleased();                             // the current stream must be released before changing the model
+          let tuned = false;
+          if (st.asr && asrBase === st.asrBase) {
+            try {
+              await sdk.loadModel({ modelId: st.asr, modelType: 'whisper', modelConfig: { language, vad_params } });
+              tuned = true;
+              log(`▸ speech recognition: now ${language}, without reloading`);
+            } catch (e) {
+              log(`(speech recognition could not change in place, ${e.message}: it reloads)`);
+            }
+          }
+          if (!tuned) {
+            await unload(st.asr);
+            st.asr = null; st.asrKey = ''; st.asrBase = '';  // if the load fails, the next prepare loads again
+            try {
+              st.asr = await load('speech recognition', source(asrSrc, 'whisper'), asrConfig, onProgress);
+            } catch (e) {
+              // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
+              // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
+              if (!asrConfig.contextParams.use_gpu) throw new Error(`Speech recognition (${asrSrc}) could not load: ${e.message}`);
+              log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
+              try {
+                st.asr = await load('speech recognition', source(asrSrc, 'whisper'), { ...asrConfig, contextParams: { use_gpu: false } }, onProgress);
+              } catch (e2) {
+                throw new Error(`Speech recognition (${asrSrc}) could not load, neither on the graphics card (${e.message}) nor on the processor (${e2.message}). Click Start to try again.`);
+              }
+            }
+            st.asrBase = asrBase;
           }
           st.asrKey = asrKey; st.asrSrc = asrSrc;
         }
@@ -508,7 +530,9 @@ export async function createQvacEngine(config, log) {
             else if (ev.type === 'vad') cb.onVad(!!ev.speaking);
             else if (ev.type === 'endOfTurn') cb.onEndOfTurn();
           }
-        } catch (e) { if (!closed) cb.onError(e); }
+          // QVAC ended the stream by itself (its worker, a reload): what is written now would go nowhere, unheard
+          if (!closed) { doneDraining(); cb.onError(new Error('the recognition stream ended by itself')); }
+        } catch (e) { if (!closed) { doneDraining(); cb.onError(e); } }
         doneDraining();
       };
       open().catch((e) => { doneDraining(); if (!closed) cb.onError(e); });
