@@ -29,6 +29,7 @@ const DEFAULTS = {
 /** A conversation's settings: these, completed by the studio's (also what the models are prepared with before Start). */
 export const SESSION_DEFAULTS = DEFAULTS;
 const ASR_KEYS = ['language', 'endSilenceMs', 'startSensitivity', 'endSensitivity', 'localAsr'];
+const ASR_RESTARTS = 3;           // a recognition stream that stops reopens, at most this many times a minute
 const LLM_KEYS = ['localLlm', 'llm'];        // a change loads (or frees) the local language model
 // (Parler, removed in 3.8.0: an agent still set to it speaks with Supertonic)
 const VOICE_ENGINES = ['supertonic', 'chatterbox', 'zonos'];
@@ -291,9 +292,27 @@ export class Session {
         onVad: (speaking) => this.onVad(speaking),
         onText: (text) => this.onText(text),
         onEndOfTurn: () => this.onEndOfTurn(),
-        onError: (e) => this.error('asr', `Speech recognition: ${e.message}`),
+        onError: (e) => this.asrStopped(e),
       },
     );
+  }
+
+  /**
+   * The recognition stream stopped during the conversation (an error, or QVAC ended it): the agent would stay deaf
+   * without saying so. It opens again, up to ASR_RESTARTS times a minute; beyond that, the person is told.
+   */
+  asrStopped(e) {
+    if (this.closed) return;
+    const now = Date.now();
+    this.asrRestarts = (this.asrRestarts || []).filter((t) => now - t < 60000);
+    if (this.asrRestarts.length >= ASR_RESTARTS) {
+      this.error('asr', `Speech recognition stopped (${e.message}) and does not restart: click Stop, then Start.`);
+      return;
+    }
+    this.asrRestarts.push(now);
+    this.log(`(speech recognition stopped: ${e.message}. It opens again.)`);
+    if (this.asr) this.asr.close();
+    this.openAsr();
   }
 
   // — what the person says ————————————————————————————————————————————————————

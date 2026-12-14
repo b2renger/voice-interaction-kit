@@ -244,11 +244,39 @@ check(!fullGpu && asrLoads().length === n + 1 && asrLoads()[n].modelConfig.conte
 n = asrLoads().length;
 await engine.prepare({ ...config.defaults, language: 'fr' }, () => {});
 check(asrLoads().length === n, '… and the same settings again load nothing more');
+// — another language, other sensitivities: changed in place, no reload of Whisper —
+{
+  const reloads = () => fake.calls.filter((c) => c.fn === 'reloadConfig');
+  const r0 = reloads().length; const c0 = fake.calls.length;
+  n = asrLoads().length;
+  await engine.prepare({ ...config.defaults, language: 'en', endSensitivity: 'low' }, () => {});
+  const r = reloads()[r0];
+  check(asrLoads().length === n && reloads().length === r0 + 1 && r.modelConfig.language === 'en' && r.modelConfig.vad_params.min_silence_duration_ms === 500
+    && !fake.calls.slice(c0).some((c) => c.fn === 'unloadModel' && c.modelId === r.modelId) && logs.some((l) => /speech recognition: now en, without reloading/.test(l)),
+    'another language and sensitivity: Whisper changes in place (language, vad_params), not unloaded, nothing loaded', { loads: asrLoads().length - n, reload: r });
+  process.env.FAKE_RELOAD_FAIL = '1';
+  n = asrLoads().length;
+  await engine.prepare({ ...config.defaults, language: 'fr' }, () => {});
+  delete process.env.FAKE_RELOAD_FAIL;
+  check(asrLoads().length === n + 1 && asrLoads()[n].modelConfig.language === 'fr' && logs.some((l) => /could not change in place, fake: config reload not supported: it reloads/.test(l)),
+    'a change in place that fails: Whisper reloads instead', asrLoads().slice(n).map((c) => c.modelConfig.language));
+  process.env.FAKE_ASR_FAIL = '1';
+  let err = null;
+  try { await engine.prepare({ ...config.defaults, localAsr: 'WHISPER_TINY_Q8_0' }, () => {}); } catch (e) { err = e; }
+  delete process.env.FAKE_ASR_FAIL;
+  check(err && /^Speech recognition \(WHISPER_TINY_Q8_0\) could not load, neither on the graphics card \(fake: whisper cannot load\) nor on the processor \(fake: whisper cannot load\)\. Click Start to try again\.$/.test(err.message),
+    'Whisper loads nowhere: the error says which model, that the processor was tried too, and to click Start', err && err.message);
+  n = asrLoads().length;
+  await engine.prepare({ ...config.defaults, localAsr: 'WHISPER_TINY_Q8_0' }, () => {});
+  check(asrLoads().length === n + 1 && fake.calls.filter((c) => c.fn === 'reloadConfig').length === reloads().length,
+    '… and the next preparation loads it again (nothing left half-loaded)', asrLoads().length - n);
+}
 // — the server: a warm-up that fails (the voice cannot download) is not final —
 delete process.env.FAKE_P2P;
 process.env.FAKE_LOAD_FAIL = 'tts';
 const { startServer } = await import(pathToFileURL(join(ROOT, 'app', 'src', 'app-server.mjs')).href);
-const srv = await startServer({ config, port: 19900 + Math.floor(Math.random() * 90), log: () => {} });
+const srvLogs = [];
+const srv = await startServer({ config, port: 19900 + Math.floor(Math.random() * 90), log: (m) => srvLogs.push(String(m)) });
 await srv.ready;
 const health = async () => (await fetch(`http://127.0.0.1:${srv.port}/health`)).json();
 const h1 = await health();
@@ -263,6 +291,31 @@ const t1 = Date.now();
 while (!msgs.some((m) => m.type === 'ready' || (m.type === 'error' && m.fatal)) && Date.now() - t1 < 5000) await new Promise((r) => setTimeout(r, 50));
 check(msgs.some((m) => m.type === 'ready') && !msgs.some((m) => m.type === 'error' && m.fatal), 'Start loads the voice again, and the conversation opens', msgs.filter((m) => m.type !== 'status'));
 check((await health()).error === null, '... and the error is gone');
+// — the recognition stream stops during the conversation (QVAC ended it, or failed): it opens again, a few times —
+{
+  const streams = () => fake.calls.filter((c) => c.fn === 'transcribeStream').length;
+  const reopened = async (s0) => { const t = Date.now(); while (streams() === s0 && Date.now() - t < 4000) await new Promise((r) => setTimeout(r, 50)); return streams() > s0; };
+  await new Promise((r) => setTimeout(r, 300));
+  let s0 = streams();
+  fake.endStreams();
+  check(await reopened(s0) && srvLogs.some((l) => /speech recognition stopped: the recognition stream ended by itself\. It opens again\./.test(l)),
+    'a recognition stream that ends by itself: a new one opens, and the log says so', srvLogs.slice(-3));
+  await new Promise((r) => setTimeout(r, 300));
+  s0 = streams();
+  fake.endStreams(new Error('fake: the worker failed'));
+  check(await reopened(s0) && !msgs.some((m) => m.type === 'error'), 'a recognition stream that fails: a new one opens, no error for the person', msgs.filter((m) => m.type === 'error'));
+  await new Promise((r) => setTimeout(r, 300));
+  s0 = streams();
+  fake.endStreams(new Error('fake: the worker failed'));
+  await reopened(s0);
+  await new Promise((r) => setTimeout(r, 300));
+  fake.endStreams(new Error('fake: the worker failed'));
+  const t = Date.now();
+  while (!msgs.some((m) => m.type === 'error') && Date.now() - t < 3000) await new Promise((r) => setTimeout(r, 50));
+  const e = msgs.find((m) => m.type === 'error');
+  check(e && e.fatal === false && /^Speech recognition stopped \(fake: the worker failed\) and does not restart: click Stop, then Start\.$/.test(e.message),
+    'a 4th stop within a minute: no new stream, the person is told to click Stop, then Start', e);
+}
 ws.close();
 await srv.close();
 check(fake.getProblems().length === 0, 'the adapter calls the SDK with the right options', fake.getProblems());

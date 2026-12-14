@@ -54,6 +54,21 @@ const running = new Map();
 
 const failedOnce = new Set();
 export async function loadModel(o) {
+  // A loaded Whisper's settings changed in place (QVAC: {modelId, modelType, modelConfig}, no modelSrc; asr-ggml reload()
+  // fails the stream in progress: "Model was reloaded"; contextParams and the VAD model are not applied in place)
+  if ('modelId' in o && !('modelSrc' in o)) {
+    const m = models.get(o.modelId);
+    calls.push({ fn: 'reloadConfig', modelId: o.modelId, modelType: o.modelType, modelConfig: { ...(o.modelConfig || {}) } });
+    need(m && m.type === 'whisper' && o.modelType === 'whisper', 'reloadConfig: only a loaded whisper model');
+    need(!(m && m.streamActive), 'reloadConfig: the model still has an open recognition stream (QVAC fails it)');
+    need(Object.keys(o.modelConfig || {}).every((k) => !['contextParams', 'vadModelSrc', 'audio_format'].includes(k)), 'reloadConfig: a key QVAC does not apply in place');
+    if (process.env.FAKE_RELOAD_FAIL) throw new Error('fake: config reload not supported');
+    if (!m) throw new Error(`Model not found: ${o.modelId}`);
+    Object.assign(m.config, o.modelConfig);
+    return o.modelId;
+  }
+  // FAKE_ASR_FAIL: Whisper loads nowhere, neither on the graphics card nor on the processor
+  if (process.env.FAKE_ASR_FAIL && o.modelType === 'whisper') throw new Error('fake: whisper cannot load');
   // FAKE_LOAD_FAIL=tts: the first load of that type fails (a blocked download), the next ones work
   if (process.env.FAKE_LOAD_FAIL === o.modelType && !failedOnce.has(o.modelType)) { failedOnce.add(o.modelType); throw new Error('fake: this download is blocked'); }
   // FAKE_GPU_FULL=whisper: the graphics card has no room left for it (as QVAC 0.21 says it on Windows); the processor works
@@ -172,17 +187,25 @@ export function downloadAsset(o) {
 export async function close() { calls.push({ fn: 'close' }); }
 
 class Queue {
-  constructor() { this.items = []; this.wait = null; this.ended = false; }
+  constructor() { this.items = []; this.wait = null; this.ended = false; this.error = null; }
   push(x) { if (this.wait) { const w = this.wait; this.wait = null; w({ value: x, done: false }); } else this.items.push(x); }
   end() { this.ended = true; if (this.wait) { const w = this.wait; this.wait = null; w({ value: undefined, done: true }); } }
+  fail(e) { this.error = e; if (this.wait) { const w = this.wait; this.wait = null; w({ error: e }); } }
   [Symbol.asyncIterator]() {
     const done = () => { if (this.onDrained) this.onDrained(); return { done: true, value: undefined }; };
     return {
-      next: () => this.items.length ? Promise.resolve({ value: this.items.shift(), done: false })
+      next: () => this.error ? Promise.reject(this.error) : this.items.length ? Promise.resolve({ value: this.items.shift(), done: false })
         : this.ended ? Promise.resolve(done())
-          : new Promise((r) => { this.wait = (x) => r(x.done ? done() : x); }),
+          : new Promise((r, j) => { this.wait = (x) => (x.error ? j(x.error) : r(x.done ? done() : x)); }),
     };
   }
+}
+
+// the recognition streams open now: endStreams() ends them as QVAC can (its worker, a reload), with an error or not
+const openStreams = new Set();
+export function endStreams(error) {
+  for (const s of openStreams) { calls.push({ fn: 'transcribeStream:ended', error: !!error }); if (error) { s.q.fail(error); s.release(); } else s.q.end(); }
+  openStreams.clear();
 }
 
 export async function transcribeStream(o) {
@@ -202,8 +225,10 @@ export async function transcribeStream(o) {
   m.streamActive = true;
   const release = () => setTimeout(() => { m.streamActive = false; }, 80);
   let released = false;
-  const releaseOnce = () => { if (!released) { released = true; release(); } };
   const q = new Queue();
+  const handle = { q, release: () => releaseOnce() };
+  const releaseOnce = () => { openStreams.delete(handle); if (!released) { released = true; release(); } };
+  openStreams.add(handle);
   q.onDrained = releaseOnce;
   let speaking = false; let above = 0; let below = 0; let seg = 0; let eot = true; let carry = Buffer.alloc(0);
   const BLOCK = 1600;
