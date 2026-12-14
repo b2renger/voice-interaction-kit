@@ -165,7 +165,7 @@ export function initTalk(agent) {
       d.kind === 'free' ? h('p', { class: 'note' }, 'No pattern was close enough: the language model answers, with what it knows.') : '',
       d.kind === 'outside' ? h('p', { class: 'note' }, "No pattern was close enough and nothing in the knowledge fits: the agent says it can't help (Persona → Talks about anything is off).") : '',
       others.length ? h('p', { class: 'others' }, `Next: ${others.map((c) => `${c.name}${c.entry ? ` (${c.entry.key})` : ''} ${pct(c.score)}`).join(', ')}`) : '',
-      d.matcher ? h('p', { class: 'note' }, `Stage ${d.stage}, decided by ${d.matcher}${d.matcher === 'Gemini' ? '' : ` in ${d.ms} ms`}.`) : ''));
+      d.matcher ? h('p', { class: 'note' }, `Stage ${d.stage}, decided by ${d.matcher} in ${d.ms} ms${agent.engine === 'gemini' && d.pattern ? ': VIK does its actions, Gemini answers in its own words' : ''}.`) : ''));
   });
   // under the turn that caused them; on their own otherwise
   const note = (text) => { if (lastDecision) lastDecision.append(h('p', { class: 'note' }, text)); else add(h('li', { class: 'event' }, text)); };

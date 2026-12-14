@@ -78,6 +78,9 @@ check(w && /^https:\/\/huggingface\.co\//.test(w.modelConfig.vadModelSrc), 'Sile
 check(loads.find((c) => c.modelType === 'tts').src === 'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0', 'Supertonic, incomplete on disk, comes from the QVAC registry');
 const emb = loads.find((c) => c.modelType === 'embeddings');
 check(emb && /^https:\/\/huggingface\.co\/.*embeddinggemma/.test(emb.src) && emb.modelConfig.device === 'gpu', 'the decision model (EmbeddingGemma) loads too, from Hugging Face', emb);
+check(logs.some((l) => l.startsWith('▸ speech recognition: ready (') && l.endsWith(`, from this computer, ${whisperFile})`))
+  && logs.some((l) => /^▸ voice \(supertonic\): ready \(.*, not on this computer, from QVAC \(s3: supertonic3-q8_0\.gguf\)\)$/.test(l)),
+  'the log says where each model came from: a file on this computer, or a download (a Mac that downloads again at each launch shows it)', logs.filter((l) => /ready/.test(l)));
 
 // — someone talks over the agent: its sentence is cut, and the next one must still sound —
 // (QVAC tts-ggml 0.10.2: a cancelled Supertonic sentence leaves the voice cancelled until it is reloaded; the fake does
@@ -254,6 +257,17 @@ const health = async () => (await fetch(`http://127.0.0.1:${srv.port}/health`)).
 const h1 = await health();
 check(h1.models === 'ready' && /fake: this download is blocked \(Click Start to try again\.\)/.test(h1.error || ''), 'warm-up failed: the lab window says so, and to click Start', h1);
 check(srv.models().length === 7, '... and the models can still be listed (to offer "Download all models")', srv.models().length);
+// with Gemini, the studio asks VIK's decision model what the person said: loaded then, if the warm-up stopped before it
+{
+  const bundle = JSON.parse(readFileSync(join(ROOT, 'app', 'skills', 'vik-agent', 'references', 'example.vik.json'), 'utf8'));
+  bundle.id = 'garden-models';
+  const base = `http://127.0.0.1:${srv.port}`;
+  const made = await (await fetch(`${base}/api/agents`, { method: 'POST', body: JSON.stringify({ bundle }) })).json();
+  const before = (await health()).matcher;
+  const r = await (await fetch(`${base}/api/agents/${made.id}/gemini-decide`, { method: 'POST', body: JSON.stringify({ said: 'when do you open', stage: 'welcome' }) })).json();
+  check(before === 'Words' && r.decision && r.decision.matcher === 'EmbeddingGemma 300M' && (await health()).matcher === 'EmbeddingGemma 300M',
+    'Gemini: the warm-up stopped before the decision model; the first sentence loads it, and it decides', { before, decision: r.decision && r.decision.matcher, error: r.error });
+}
 const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/voice`);
 const msgs = [];
 ws.onmessage = (e) => { if (typeof e.data === 'string') msgs.push(JSON.parse(e.data)); };

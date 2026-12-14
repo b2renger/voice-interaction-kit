@@ -57,6 +57,26 @@ function log(m) {
   logLines.push(line);
   if (logLines.length > 500) logLines.shift();
   console.log(line);
+  if (logFile && logBytes < LOG_MAX) { try { fs.appendFileSync(logFile, `${line}\n`); logBytes += line.length + 1; } catch { /* a full disk: the window's log still has it */ } }
+}
+
+/**
+ * The log in a file too: <settings folder>/logs/vik.log, the previous launch's kept as vik-previous.log. What a launch
+ * did (each model from this computer or downloaded) can be read, or sent, after VIK has closed.
+ */
+let logFile = '';
+let logBytes = 0;
+const LOG_MAX = 5e6;
+function openLogFile() {
+  try {
+    const dir = path.join(userDir(), 'logs');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'vik.log');
+    if (fs.existsSync(file)) fs.renameSync(file, path.join(dir, 'vik-previous.log'));
+    const head = `VIK ${app.getVersion()}, ${process.platform} ${process.arch}, ${new Date().toISOString()}\n${logLines.map((l) => `${l}\n`).join('')}`;
+    fs.writeFileSync(file, head);
+    logFile = file; logBytes = head.length;
+  } catch (e) { console.log(`(no log file: ${e.message})`); }
 }
 
 /** The settings: the app's own, completed by the user's (settings folder). */
@@ -267,7 +287,8 @@ function showUpdates(check) {
 }
 
 function showLog() {
-  dialog.showMessageBox(win, { type: 'info', message: 'Server log', detail: logLines.slice(-40).join('\n') || '(empty)' });
+  dialog.showMessageBox(win, { type: 'info', message: 'Server log', detail: logLines.slice(-40).join('\n') || '(empty)', buttons: logFile ? ['OK', 'Show the log file'] : ['OK'] })
+    .then((r) => { if (r.response === 1) shell.showItemInFolder(logFile); });
 }
 
 /**
@@ -314,6 +335,7 @@ const folderApi = {
 };
 
 async function start() {
+  openLogFile();
   adoptOldConfig();
   where();                      // the VIK folder first: QVAC's worker, started with the server, takes its models' home from it
   // a move finished last time: the old copies go, now that nothing uses them (only those found again here)

@@ -295,7 +295,15 @@ export async function createQvacEngine(config, log) {
     const t0 = Date.now();
     let last = { stage, progress: 0 };
     let lastAt = t0;
-    const report = (p) => { last = p; lastAt = Date.now(); if (onProgress) onProgress(p); };
+    // where it comes from, in the log (a model downloaded again at each launch shows there: "downloading")
+    const from = typeof src.modelSrc === 'string' && isAbsolute(src.modelSrc) ? `from this computer, ${src.modelSrc}`
+      : `not on this computer, from ${typeof src.modelSrc === 'string' ? src.modelSrc : `QVAC (${src.modelSrc.registrySource || '?'}: ${fileOf(src.modelSrc)})`}`;
+    let downloading = false;
+    const report = (p) => {
+      last = p; lastAt = Date.now();
+      if (p.total && !downloading) { downloading = true; log(`▸ ${stage}: downloading ${(p.total / 1e6).toFixed(0)} MB into ${modelsDir()}`); }
+      if (onProgress) onProgress(p);
+    };
     report(last);
     // No news (a stalled download, the peer-to-peer registry, loading into memory): say how long, every second.
     const tick = setInterval(() => {
@@ -309,7 +317,7 @@ export async function createQvacEngine(config, log) {
         onProgress: (p) => report({ stage, progress: p.percentage, downloaded: p.downloaded, total: p.total }),
       });
       if (onProgress) onProgress({ stage, progress: 100 });
-      log(`▸ ${stage}: ready (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+      log(`▸ ${stage}: ready (${((Date.now() - t0) / 1000).toFixed(1)} s, ${from})`);
       return id;
     } catch (e) {
       if (!/registry/i.test(e.message)) throw e;
@@ -317,6 +325,24 @@ export async function createQvacEngine(config, log) {
         + `Connect once to another network (home Wi-Fi, a phone hotspot) and choose Files → Download all models: the models then stay on this computer. (${e.message})`);
     } finally {
       clearInterval(tick);
+    }
+  }
+  /**
+   * The decision model: loaded once; if it cannot be (not downloaded, offline), the words matcher decides. At the end
+   * of each preparation, and on its own for Gemini (app-server.mjs): a speech model that failed must not keep it away.
+   */
+  async function loadDecision(onProgress) {
+    const D = M.decide || {};
+    if (!D.src || st.embed || st.embedTried) return;
+    st.embedTried = true;
+    try {
+      st.embed = await load('decision model', source(String(D.src), 'embeddings'), { device: D.useGpu === false ? 'cpu' : 'gpu' }, onProgress);
+      st.matcher = modelMatcher({
+        id: String(D.src), name: String(D.name || 'EmbeddingGemma 300M'), ...(D.calibration ? { calibration: D.calibration } : {}),
+        embed: async (texts) => { const r = await sdk.embed({ modelId: st.embed, text: texts }); return r.embedding; },
+      });
+    } catch (e) {
+      log(`✖ decision model: ${e.message} The words matcher decides instead (Files → Download all models).`);
     }
   }
   async function unload(id) {
@@ -444,21 +470,9 @@ export async function createQvacEngine(config, log) {
         st.tts = await load(`voice (${engine})`, source(ttsSrc, 'tts'), ttsConfig, onProgress);
         st.ttsKey = JSON.stringify([ttsSrc, ttsConfig]); st.ttsEngine = engine; st.ttsSrc = ttsSrc; st.ttsRate = NATIVE_RATE[engine];
       }
-      // — the decision model: loaded once; if it cannot be (not downloaded, offline), the words matcher decides —
-      const D = M.decide || {};
-      if (D.src && !st.embed && !st.embedTried) {
-        st.embedTried = true;
-        try {
-          st.embed = await load('decision model', source(String(D.src), 'embeddings'), { device: D.useGpu === false ? 'cpu' : 'gpu' }, onProgress);
-          st.matcher = modelMatcher({
-            id: String(D.src), name: String(D.name || 'EmbeddingGemma 300M'), ...(D.calibration ? { calibration: D.calibration } : {}),
-            embed: async (texts) => { const r = await sdk.embed({ modelId: st.embed, text: texts }); return r.embedding; },
-          });
-        } catch (e) {
-          log(`✖ decision model: ${e.message} The words matcher decides instead (Files → Download all models).`);
-        }
-      }
+      await loadDecision(onProgress);
     },
+    loadDecision,
 
     // Only one recognition stream at a time per model: QVAC refuses to open a second one until the
     // previous one has finished closing. So we close cleanly (end, then let the stream drain)

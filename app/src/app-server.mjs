@@ -19,7 +19,7 @@ import { createZonosVoice, withZonos } from './engines/zonos.mjs';
 import { createZonosFiles } from './engines/zonos-files.mjs';
 import { createPeople, voiced, ENROL_SECONDS, MIN_SECONDS } from './speakers/speakers.mjs';
 import { SKILL_FILES, skillText, skillZip } from './skill.mjs';
-import { runPattern } from './gemini.mjs';
+import { runPattern, actOn, stageLine } from './gemini.mjs';
 import { sendOsc, createOscIn, oscPort, oscOn } from './osc.mjs';
 
 export const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -272,6 +272,13 @@ export async function startServer(o) {
         .catch((e) => json(res, e.status || 400, { error: e.message }));
       return;
     }
+    // What the person said to Gemini: VIK's decision model picks the pattern and does its actions (gemini.mjs, actOn)
+    const gd = /^\/api\/agents\/([a-z0-9][a-z0-9-]{0,63})\/gemini-decide$/.exec(path);
+    if (gd && req.method === 'POST') {
+      if (!samePage(req)) { res.writeHead(403); res.end(); return; }
+      readJson(req).then((q) => decideForGemini(gd[1], q || {})).then((o) => json(res, 200, o), (e) => json(res, e.status || 400, { error: e.message }));
+      return;
+    }
     if (path === '/api/prepare' && req.method === 'POST') { readJson(req).then(prepareFor).then((o) => json(res, 200, o), (e) => json(res, 200, { error: e.message })); return; }
     if (path === '/api/voice/test' && req.method === 'POST') { readJson(req).then((q) => testVoice(q, res)).catch((e) => { if (!res.headersSent) json(res, 400, { error: e.message }); }); return; }
     if (handleApi(req, res, path, { store, decide: decideForStudio })) return;
@@ -359,6 +366,25 @@ export async function startServer(o) {
     const d = await decider.decide(String(q.agent || ''), String(q.text || '').slice(0, 2000), { stage: q.stage, focus: q.focus });
     const { then, entryCells, knowledge, ...shown } = d;
     return { ...shown, then, knowledge: knowledge.map((e) => ({ table: e.table, key: e.key })) };
+  }
+
+  /**
+   * With Gemini (POST /api/agents/:id/gemini-decide {said, stage, speaker}): the decision, as the local engine makes it,
+   * and the events of the actions VIK did. The decision model is loaded first if the warm-up did not get to it.
+   */
+  async function decideForGemini(id, q) {
+    await waitEngine();
+    if (engine.loadDecision && !engine.matcher()) {
+      await prepareLock(() => engine.loadDecision((p) => status(progressText(p), p.progress))).catch(() => {});
+      status('', null);
+    }
+    const speaker = typeof q.speaker === 'string' ? q.speaker : null;
+    const d = await decider.decide(id, String(q.said || '').slice(0, 2000), { stage: q.stage, speaker });
+    const agent = store.get(id);
+    const { events, stage } = actOn(agent, d, { sendOsc: (t, a, args) => sendOsc(t, a, args, log) });
+    const { then, entryCells, knowledge, ...decision } = d;
+    // told: for Gemini, when the stage changed (its prompt lists the patterns of each stage)
+    return { decision, events, stage, told: stage !== d.stage ? stageLine(agent, stage) : '' };
   }
 
   async function waitEngine() {

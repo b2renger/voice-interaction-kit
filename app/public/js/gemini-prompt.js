@@ -1,14 +1,15 @@
-// The agent's patterns, for Gemini Live: Gemini hears and decides by itself, so it gets them in its prompt, with a
-// tool to call (run_pattern) when what the person says matches one. The studio then runs the pattern
-// (gemini-patterns.js, the server's gemini.mjs) and tells Gemini what to say. PURE (state.js builds the settings with it).
+// The agent's patterns, for Gemini Live: Gemini talks by itself, so it gets them in its prompt, with a tool to call
+// (run_pattern) when what the person says matches one: the server gives it what to say. Their actions are VIK's: its
+// decision model picks the pattern from the same sentence and the server does them (gemini-patterns.js, the server's
+// gemini.mjs). PURE (state.js builds the settings with it).
 //
-// Gemini decides on the spoken patterns (says, mentions, nothing else fits). The studio runs the others itself: the
-// one the conversation starts with, the one a client's signal fires. Not with Gemini: the patterns kept for some people
-// (Gemini cannot tell who speaks), those an OSC message fires (VIK listens for OSC with the local engine).
+// Gemini gets the spoken patterns (says, mentions, nothing else fits). The studio runs the others itself: the one the
+// conversation starts with, the one a client's signal fires. Not in Gemini's prompt: the patterns kept for some people
+// (VIK's decision does their actions when it knows the voice), those an OSC message fires.
 
 export const RUN_PATTERN = {
   name: 'run_pattern',
-  description: 'Runs one of your patterns, when what the person says matches it. Then do exactly what the result says.',
+  description: 'Gives the words of one of your patterns, when what the person says matches it. Then say exactly what the result says.',
   parameters: {
     type: 'OBJECT',
     properties: {
@@ -41,9 +42,10 @@ export function patternsPrompt(agent) {
     '## Your patterns',
     '',
     'The person who designed you wrote patterns: what you do when the person says certain things. They come before anything else.',
-    'When what the person says matches one of the patterns below, call run_pattern with its id (for a pattern about one of the things you know, also give the name of that thing as "entry"), then do exactly what its result says. When none matches, answer as yourself.',
+    'When what the person says matches one of the patterns below, call run_pattern with its id (for a pattern about one of the things you know, also give the name of that thing as "entry"), then say exactly what its result says. When none matches, answer as yourself.',
+    'The system you run in does the rest of the pattern by itself (buttons, messages to devices, lights, the stage): never say you cannot do it.',
   ];
-  if (staged) lines.push(`Each pattern applies in one stage of the conversation, or in any stage. The conversation starts in the stage ${stageOf(it.start)}; run_pattern's result says when the stage changes.`);
+  if (staged) lines.push(`Each pattern applies in one stage of the conversation, or in any stage. The conversation starts in the stage ${stageOf(it.start)}; you are told when the stage changes.`);
   lines.push('');
   for (const p of list) {
     const where = staged ? (p.stage ? `, stage ${stageOf(p.stage)}` : ', any stage') : '';
