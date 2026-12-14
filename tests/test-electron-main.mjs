@@ -80,6 +80,9 @@ check(/const VoiceCore/.test(core), 'the shared core is served');
   const sneaky = await (await fetch(base + '/api/agents/sneaky')).json();
   check(sneaky.body === 'Hi.', '"knowledge" never reads outside the old personas folder (the persona still comes)', sneaky.body);
   check(JSON.parse(readFileSync(join(userData, 'config.json'), 'utf8')).defaults.language === 'fr', 'the earlier app\'s config.json is kept');
+  const logText = existsSync(join(userData, 'logs', 'vik.log')) ? readFileSync(join(userData, 'logs', 'vik.log'), 'utf8') : '';
+  check(/^VIK [\d.]+, \w+ \w+, \d{4}-/.test(logText) && /▸ engine: SIMULATED/.test(logText) && /settings of the earlier "Voice Lab" app kept/.test(logText),
+    'the log is written to a file too (logs/vik.log), from the first line of the launch: it can be sent after VIK has closed', logText.slice(0, 300));
   const cross = await fetch(base + '/api/agents', { headers: { 'sec-fetch-site': 'cross-site' } });
   check(cross.status === 403, 'another website cannot read the agents', cross.status);
 }

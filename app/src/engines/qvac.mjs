@@ -145,7 +145,7 @@ export async function createQvacEngine(config, log) {
   }
   const M = config.models;
   const st = {
-    asr: null, asrKey: '', asrSrc: String(M.asr.src), llm: null, llmKey: '', llmSrc: String(M.llm.src),
+    asr: null, asrKey: '', asrBase: '', asrSrc: String(M.asr.src), llm: null, llmKey: '', llmSrc: String(M.llm.src),
     tts: null, ttsKey: '', ttsRate: 44100, ttsEngine: 'supertonic', ttsSrc: String(M.tts.src),
     asrClosing: null, asrDrainedAt: 0,
     embed: null, embedTried: false, matcher: null,   // the decision model (EmbeddingGemma), loaded once
@@ -295,7 +295,15 @@ export async function createQvacEngine(config, log) {
     const t0 = Date.now();
     let last = { stage, progress: 0 };
     let lastAt = t0;
-    const report = (p) => { last = p; lastAt = Date.now(); if (onProgress) onProgress(p); };
+    // where it comes from, in the log (a model downloaded again at each launch shows there: "downloading")
+    const from = typeof src.modelSrc === 'string' && isAbsolute(src.modelSrc) ? `from this computer, ${src.modelSrc}`
+      : `not on this computer, from ${typeof src.modelSrc === 'string' ? src.modelSrc : `QVAC (${src.modelSrc.registrySource || '?'}: ${fileOf(src.modelSrc)})`}`;
+    let downloading = false;
+    const report = (p) => {
+      last = p; lastAt = Date.now();
+      if (p.total && !downloading) { downloading = true; log(`▸ ${stage}: downloading ${(p.total / 1e6).toFixed(0)} MB into ${modelsDir()}`); }
+      if (onProgress) onProgress(p);
+    };
     report(last);
     // No news (a stalled download, the peer-to-peer registry, loading into memory): say how long, every second.
     const tick = setInterval(() => {
@@ -309,7 +317,7 @@ export async function createQvacEngine(config, log) {
         onProgress: (p) => report({ stage, progress: p.percentage, downloaded: p.downloaded, total: p.total }),
       });
       if (onProgress) onProgress({ stage, progress: 100 });
-      log(`▸ ${stage}: ready (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+      log(`▸ ${stage}: ready (${((Date.now() - t0) / 1000).toFixed(1)} s, ${from})`);
       return id;
     } catch (e) {
       if (!/registry/i.test(e.message)) throw e;
@@ -317,6 +325,24 @@ export async function createQvacEngine(config, log) {
         + `Connect once to another network (home Wi-Fi, a phone hotspot) and choose Files → Download all models: the models then stay on this computer. (${e.message})`);
     } finally {
       clearInterval(tick);
+    }
+  }
+  /**
+   * The decision model: loaded once; if it cannot be (not downloaded, offline), the words matcher decides. At the end
+   * of each preparation, and on its own for Gemini (app-server.mjs): a speech model that failed must not keep it away.
+   */
+  async function loadDecision(onProgress) {
+    const D = M.decide || {};
+    if (!D.src || st.embed || st.embedTried) return;
+    st.embedTried = true;
+    try {
+      st.embed = await load('decision model', source(String(D.src), 'embeddings'), { device: D.useGpu === false ? 'cpu' : 'gpu' }, onProgress);
+      st.matcher = modelMatcher({
+        id: String(D.src), name: String(D.name || 'EmbeddingGemma 300M'), ...(D.calibration ? { calibration: D.calibration } : {}),
+        embed: async (texts) => { const r = await sdk.embed({ modelId: st.embed, text: texts }); return r.embedding; },
+      });
+    } catch (e) {
+      log(`✖ decision model: ${e.message} The words matcher decides instead (Files → Download all models).`);
     }
   }
   async function unload(id) {
@@ -370,18 +396,40 @@ export async function createQvacEngine(config, log) {
         };
         const asrSrc = pick(s.localAsr, M.asr);
         const asrKey = JSON.stringify([asrSrc, asrConfig]);
+        // The language and the detection (vad_params) change in place: QVAC applies them to the loaded model
+        // (asr-ggml reload(): no new whisper context). Another agent, its sensitivities, the conversation's language
+        // then cost no reload. Only another model, the graphics card or the VAD model need a load.
+        const { language, vad_params, ...fixed } = asrConfig;
+        const asrBase = JSON.stringify([asrSrc, fixed]);
         if (asrKey !== st.asrKey) {
-          await asrReleased();                             // the current stream must be released before unloading the model
-          await unload(st.asr);
-          st.asr = null; st.asrKey = '';                   // if the load fails, the next prepare loads again
-          try {
-            st.asr = await load('speech recognition', source(asrSrc, 'whisper'), asrConfig, onProgress);
-          } catch (e) {
-            // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
-            // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
-            if (!asrConfig.contextParams.use_gpu) throw e;
-            log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
-            st.asr = await load('speech recognition', source(asrSrc, 'whisper'), { ...asrConfig, contextParams: { use_gpu: false } }, onProgress);
+          await asrReleased();                             // the current stream must be released before changing the model
+          let tuned = false;
+          if (st.asr && asrBase === st.asrBase) {
+            try {
+              await sdk.loadModel({ modelId: st.asr, modelType: 'whisper', modelConfig: { language, vad_params } });
+              tuned = true;
+              log(`▸ speech recognition: now ${language}, without reloading`);
+            } catch (e) {
+              log(`(speech recognition could not change in place, ${e.message}: it reloads)`);
+            }
+          }
+          if (!tuned) {
+            await unload(st.asr);
+            st.asr = null; st.asrKey = ''; st.asrBase = '';  // if the load fails, the next prepare loads again
+            try {
+              st.asr = await load('speech recognition', source(asrSrc, 'whisper'), asrConfig, onProgress);
+            } catch (e) {
+              // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
+              // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
+              if (!asrConfig.contextParams.use_gpu) throw new Error(`Speech recognition (${asrSrc}) could not load: ${e.message}`);
+              log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
+              try {
+                st.asr = await load('speech recognition', source(asrSrc, 'whisper'), { ...asrConfig, contextParams: { use_gpu: false } }, onProgress);
+              } catch (e2) {
+                throw new Error(`Speech recognition (${asrSrc}) could not load, neither on the graphics card (${e.message}) nor on the processor (${e2.message}). Click Start to try again.`);
+              }
+            }
+            st.asrBase = asrBase;
           }
           st.asrKey = asrKey; st.asrSrc = asrSrc;
         }
@@ -444,21 +492,9 @@ export async function createQvacEngine(config, log) {
         st.tts = await load(`voice (${engine})`, source(ttsSrc, 'tts'), ttsConfig, onProgress);
         st.ttsKey = JSON.stringify([ttsSrc, ttsConfig]); st.ttsEngine = engine; st.ttsSrc = ttsSrc; st.ttsRate = NATIVE_RATE[engine];
       }
-      // — the decision model: loaded once; if it cannot be (not downloaded, offline), the words matcher decides —
-      const D = M.decide || {};
-      if (D.src && !st.embed && !st.embedTried) {
-        st.embedTried = true;
-        try {
-          st.embed = await load('decision model', source(String(D.src), 'embeddings'), { device: D.useGpu === false ? 'cpu' : 'gpu' }, onProgress);
-          st.matcher = modelMatcher({
-            id: String(D.src), name: String(D.name || 'EmbeddingGemma 300M'), ...(D.calibration ? { calibration: D.calibration } : {}),
-            embed: async (texts) => { const r = await sdk.embed({ modelId: st.embed, text: texts }); return r.embedding; },
-          });
-        } catch (e) {
-          log(`✖ decision model: ${e.message} The words matcher decides instead (Files → Download all models).`);
-        }
-      }
+      await loadDecision(onProgress);
     },
+    loadDecision,
 
     // Only one recognition stream at a time per model: QVAC refuses to open a second one until the
     // previous one has finished closing. So we close cleanly (end, then let the stream drain)
@@ -494,7 +530,9 @@ export async function createQvacEngine(config, log) {
             else if (ev.type === 'vad') cb.onVad(!!ev.speaking);
             else if (ev.type === 'endOfTurn') cb.onEndOfTurn();
           }
-        } catch (e) { if (!closed) cb.onError(e); }
+          // QVAC ended the stream by itself (its worker, a reload): what is written now would go nowhere, unheard
+          if (!closed) { doneDraining(); cb.onError(new Error('the recognition stream ended by itself')); }
+        } catch (e) { if (!closed) { doneDraining(); cb.onError(e); } }
         doneDraining();
       };
       open().catch((e) => { doneDraining(); if (!closed) cb.onError(e); });

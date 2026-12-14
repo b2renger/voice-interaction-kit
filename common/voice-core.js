@@ -168,6 +168,20 @@ const VoiceCore = (function () {
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 
+  /**
+   * What holds Gemini Live to the conversation's language (the agent's, or the one chosen in Talk): it hears and picks
+   * its language by itself, and a French sentence misheard as Spanish got a Spanish reply. Its native-audio models take
+   * the language from the instructions only (Google's wording for it, then ours).
+   */
+  function geminiLanguageRules(lang) {
+    const up = String(lang).toUpperCase();
+    return [
+      `RESPOND IN ${up}. YOU MUST RESPOND UNMISTAKABLY IN ${up}.`,
+      `The person speaks ${lang}. If what you hear sounds like another language, it is most likely ${lang} that you misheard: answer in ${lang}.`,
+      `Never change language by yourself. If the person asks to talk in another language, or keeps talking in one, first ask them, in ${lang}, whether they want to continue in that language, and change only after they clearly say yes.`,
+    ];
+  }
+
   /** The shared system prompt: persona + rules for speech. The local backend has the same function. */
   function systemPrompt(s, engine) {
     const lines = [];
@@ -176,7 +190,9 @@ const VoiceCore = (function () {
     lines.push(String(s.persona || '').trim());
     lines.push('');
     lines.push('Rules: you are talking out loud with a person, in a spoken conversation.');
-    lines.push(`- Always answer in ${LANGUAGES[s.language] || s.language || 'English'}.`);
+    const lang = LANGUAGES[s.language] || s.language || 'English';
+    if (engine === 'gemini') geminiLanguageRules(lang).forEach(function (r) { lines.push('- ' + r); });
+    else lines.push(`- Always answer in ${lang}.`);
     if (s.shortAnswers) lines.push('- Short answers: one to three sentences, one question at a time.');
     lines.push('- No lists, no markdown, no emoji: everything you write is spoken out loud.');
     if (s.speakingStyle && engine === 'gemini') lines.push(`- Your way of speaking: ${String(s.speakingStyle).trim()}.`);
@@ -465,6 +481,7 @@ const VoiceCore = (function () {
           self.ready = true; self.retries = 0;
           self.generating = false; self.ownInterrupt = false; self.dropOldUntil = 0; self.swallowTurnComplete = false;
           settle(null);
+          if (!resuming) self.h.language(String(self.s.language || 'en'), true);       // as the local engine: Talk's switch
           if (!resuming && String(self.s.greeting || '').trim()) {
             self.sendText('(The conversation is starting. Open it by saying, in your own words: "' + String(self.s.greeting).trim() + '")', true);
           }
@@ -535,6 +552,19 @@ const VoiceCore = (function () {
   GeminiEngine.prototype.sendContext = function (text) {
     if (this.generating) { this.contextQueue.push(String(text)); return true; }
     return this.clientContent(text, false);
+  };
+
+  /**
+   * The conversation's language, chosen in Talk or by a client ('' = the agent's own). Instructions cannot change
+   * during a session: Gemini gets the same rules for it, as context, and follows them from its next reply.
+   */
+  GeminiEngine.prototype.setLanguage = function (code) {
+    const own = String(this.s.language || 'en');
+    const to = String(code || own);
+    const lang = LANGUAGES[to] || to;
+    if (!this.sendContext('(The conversation\'s language is now ' + lang + '. This replaces the language of your instructions. ' + geminiLanguageRules(lang).join(' ') + ')')) return false;
+    this.h.language(to, to === own);
+    return true;
   };
 
   GeminiEngine.prototype.flushContext = function () {
@@ -1476,7 +1506,7 @@ const VoiceCore = (function () {
         }
         return true;
       },
-      /** The conversation's language ('' = the agent's own): local engine only (Gemini takes it at the start). */
+      /** The conversation's language ('' = the agent's own): the local engine reloads hearing and voice, Gemini is told. */
       setLanguage: function (code) { return !!(engine && active && engine.setLanguage && engine.setLanguage(String(code || ''))); },
       sendToolResult: function (id, result) { return !!(engine && engine.sendToolResult(id, result)); },
       get state() { return state; },

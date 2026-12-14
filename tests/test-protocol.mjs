@@ -134,7 +134,7 @@ check(!has('error', (m) => m.fatal), 'changing the voice: no error', has('error'
 send({ type: 'text', text: 'And now?' });
 check(await waitFor('bot.done', (m) => m.turnId > cut.turnId, 10000), 'the conversation continues with the new voice');
 
-// — changing the end silence reopens recognition (and reloads whisper) without losing the conversation —
+// — changing the end silence reopens recognition (whisper's detection changes in place) without losing the conversation —
 send({ type: 'playback', state: 'ended', turnId: (has('bot.done', (m) => m.turnId > cut.turnId) || {}).turnId || 0 });
 const userTexts = () => msgs.filter((m) => m.type === 'user.text').length;
 const doneCount = () => msgs.filter((m) => m.type === 'bot.done').length;
@@ -389,7 +389,9 @@ if (mode === 'fake-qvac') {
       'Chatterbox: a cloned voice loads with the agent\'s recording (referenceAudioSrc)', cbLoad && cbLoad.modelConfig.referenceAudioSrc);
     check(ttsCalls.every((c) => c.voice === undefined && c.description === undefined), 'no voice request carries a description or a template voice (Parler fields)');
     const whisperLoads = loads.filter((c) => c.modelType === 'whisper');
-    check(whisperLoads.length === 2 && whisperLoads[1].modelConfig.vad_params.min_silence_duration_ms === 500, 'the end sensitivity reloads whisper (new detection), only once', whisperLoads.map((c) => c.modelConfig.vad_params.min_silence_duration_ms));
+    const tuned = rep.calls.filter((c) => c.fn === 'reloadConfig');
+    check(whisperLoads.length === 1 && tuned.length === 1 && tuned[0].modelConfig.vad_params.min_silence_duration_ms === 500,
+      'the end sensitivity changes whisper\'s detection in place, once, without loading it again', { loads: whisperLoads.length, tuned: tuned.map((c) => c.modelConfig.vad_params) });
     unlinkSync(report);
   }
 }

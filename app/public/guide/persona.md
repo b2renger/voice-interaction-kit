@@ -22,6 +22,8 @@ A conversation stays in one language. It changes only when someone asks:
 
 Hearing and the voice reload, which takes a few seconds. The language model then answers in the new language, and the lines you wrote are translated by it. The next conversation starts again in the agent's language.
 
+With Gemini Live, the switch in Talk and a client's command change it, not a pattern: Gemini answers in the new language from its next reply.
+
 ## Writing the persona
 
 Write it in the second person, like a character sheet:

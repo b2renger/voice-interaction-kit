@@ -45,7 +45,17 @@ const MOOD_ALIASES = {
   enthousiaste: 'excited',
 };
 
-/** The system prompt — SAME text as common/voice-core.js systemPrompt(s, 'local'). */
+/** What holds Gemini Live to a language — SAME text as common/voice-core.js geminiLanguageRules. */
+export function geminiLanguageRules(lang) {
+  const up = String(lang).toUpperCase();
+  return [
+    `RESPOND IN ${up}. YOU MUST RESPOND UNMISTAKABLY IN ${up}.`,
+    `The person speaks ${lang}. If what you hear sounds like another language, it is most likely ${lang} that you misheard: answer in ${lang}.`,
+    `Never change language by yourself. If the person asks to talk in another language, or keeps talking in one, first ask them, in ${lang}, whether they want to continue in that language, and change only after they clearly say yes.`,
+  ];
+}
+
+/** The system prompt — SAME text as common/voice-core.js systemPrompt(s, engine). */
 export function systemPrompt(s, engine = 'local') {
   const lines = [];
   const name = String(s.name || '').trim();
@@ -53,7 +63,9 @@ export function systemPrompt(s, engine = 'local') {
   lines.push(String(s.persona || '').trim());
   lines.push('');
   lines.push('Rules: you are talking out loud with a person, in a spoken conversation.');
-  lines.push(`- Always answer in ${LANGUAGES[s.language] || s.language || 'English'}.`);
+  const lang = LANGUAGES[s.language] || s.language || 'English';
+  if (engine === 'gemini') geminiLanguageRules(lang).forEach((r) => lines.push('- ' + r));
+  else lines.push(`- Always answer in ${lang}.`);
   if (s.shortAnswers) lines.push('- Short answers: one to three sentences, one question at a time.');
   lines.push('- No lists, no markdown, no emoji: everything you write is spoken out loud.');
   if (s.speakingStyle && engine === 'gemini') lines.push(`- Your way of speaking: ${String(s.speakingStyle).trim()}.`);

@@ -13,7 +13,9 @@ import { pathToFileURL } from 'node:url';
 import { ROOT, check, skip, summary, until, sleep, launch, makeFakeMicWav, loadPlaywright } from './helpers.mjs';
 import { startMockGemini } from './mock-gemini.mjs';
 import { createAgentStore } from '../app/src/agent/agents.mjs';
-import { runPattern } from '../app/src/gemini.mjs';
+import { runPattern, actOn, stageLine } from '../app/src/gemini.mjs';
+import { createDecider } from '../app/src/agent/decide.mjs';
+import { wordsMatcher } from '../app/src/agent/matcher.mjs';
 import { decodeOsc } from '../app/src/osc.mjs';
 
 const { patternsPrompt, withRunPattern, startsWithPattern, RUN_PATTERN } = await import(pathToFileURL(join(ROOT, 'app', 'public', 'js', 'gemini-prompt.js')).href);
@@ -37,37 +39,60 @@ bundle.interactions.patterns.push(
 const store = createAgentStore({ dir: mkdtempSync(join(tmpdir(), 'vik-gp-')), examples: '' });
 const agent = store.get(store.importBundle(bundle));
 
-// — 1. a pattern, run for Gemini (src/gemini.mjs) —
+// — 1. a pattern Gemini calls: only what to say (src/gemini.mjs, runPattern) —
 {
   const sent = [];
   const go = (q, random = () => 0) => runPattern(agent, q, { sendOsc: (t, a, args) => sent.push({ t, a, args }), random });
   const hours = go({ id: 'opening-hours', stage: 'welcome', said: 'when do you open' });
-  check(hours.ok && /^Now say exactly these words, and nothing more: "We are open every day from nine to six, and until eight in summer\."\.$/.test(hours.result)
-    && hours.decision.pattern.id === 'opening-hours' && hours.decision.matcher === 'Gemini' && hours.decision.text === 'when do you open', 'run: a "say" is said exactly, and the decision is Gemini\'s', hours);
+  check(hours.ok && /^Now say exactly these words, and nothing more: "We are open every day from nine to six, and until eight in summer\."\.$/.test(hours.result) && hours.decision === null,
+    'run: a "say" is said exactly; no decision of its own (VIK\'s decision model makes it)', hours);
   const zone = go({ id: 'a-zone', entry: 'the greenhouse', stage: 'welcome' });
-  check(/"The Greenhouse: tropical and carnivorous plants, warm all year\. It is on the left of the pond, in the glass building\."/.test(zone.result) && json(zone.decision.entry) === json({ table: 'zones', key: 'Greenhouse' }),
+  check(/"The Greenhouse: tropical and carnivorous plants, warm all year\. It is on the left of the pond, in the glass building\."/.test(zone.result),
     'run: the entry Gemini names ("the greenhouse") fills the line\'s {columns}', zone.result);
   const plant = go({ id: 'a-plant', entry: 'Lavandula', stage: 'welcome' });
   check(/^Now answer as yourself, following this instruction: Tell this plant/.test(plant.result) && /Lavender \(also: Lavandula\)/.test(plant.result) && /Mediterranean garden \(zones\)/.test(plant.result)
-    && json(plant.events) === json([{ type: 'signal', name: 'show-plant', value: 'Lavender' }]), 'run: an "answer" gets the instruction and what is known (the entry and its links); the signal goes out', plant);
+    && plant.events.length === 0, 'run: an "answer" gets the instruction and what is known (the entry and its links); its signal is not Gemini\'s to send', plant);
   const walk = go({ id: 'suggest-a-walk', stage: 'welcome' });
-  check(walk.stage === 'walk' && walk.events.some((e) => e.type === 'ui.choices' && e.options.length === 3) && walk.events.some((e) => e.type === 'stage' && e.stage === 'walk' && e.from === 'welcome')
-    && /now in the stage "Choosing a walk"/.test(walk.result), 'run: choices shown, and the stage changes (Gemini is told)', walk);
+  check(/With pleasure!/.test(walk.result) && walk.stage === 'welcome' && walk.events.length === 0 && !/stage/.test(walk.result),
+    'run: Gemini\'s call shows no choices and moves no stage (VIK does)', walk);
   const early = go({ id: 'walk-chosen', stage: 'welcome' });
   const unknown = go({ id: 'a-plant', entry: 'cactus', stage: 'welcome' });
   const kept = go({ id: 'secret', stage: 'welcome' });
   check(!early.ok && /another stage/.test(early.result) && !unknown.ok && /"cactus" is not one of the things of "Plants"/.test(unknown.result) && !kept.ok && /kept for some people/.test(kept.result) && !early.events.length,
     'run: a pattern of another stage, a thing the table does not have, a pattern kept for someone: refused, nothing done', [early.result, unknown.result, kept.result]);
   const lights = go({ id: 'lights', stage: 'welcome' });
-  check(sent.length === 1 && sent[0].a === '/garden/lights' && sent[0].args[0].value === 1 && sent[0].t[0].port === udp.address().port && lights.events[0].type === 'osc',
-    'run: OSC goes where the agent says (oscTo)', sent);
+  check(sent.length === 0 && /the lights are on/.test(lights.result) && lights.events.length === 0, 'run: Gemini\'s call sends no OSC (VIK\'s decision does, once)', sent);
   const bye = go({ id: 'goodbye', stage: 'walk' }, () => 0.9);
   check(/"Have a lovely time in the garden!"/.test(bye.result), 'run: lines separated by | are picked at random', bye.result);
   const start = go({ start: true, stage: 'welcome' });
   const signal = go({ signal: { name: 'visitor-near', value: '' }, stage: 'walk' });
   const none = go({ signal: { name: 'nobody', value: '' }, stage: 'welcome' });
-  check(start.ok && /Welcome to the garden!/.test(start.result) && signal.ok && /Hello there, come closer!/.test(signal.result) && signal.events[0].mood === 'excited' && none.none,
-    'run: the start pattern, and a signal\'s (none for an unknown signal)', [start.result, signal.result, none]);
+  check(start.ok && /Welcome to the garden!/.test(start.result) && signal.ok && /Hello there, come closer!/.test(signal.result) && signal.events[0].mood === 'excited' && signal.decision.pattern.id === 'visitor' && none.none,
+    'run: the start pattern, and a signal\'s: what to say AND the actions (none for an unknown signal)', [start.result, signal.result, none]);
+}
+
+// — 1b. what the person said: VIK's decision model picks the pattern, VIK does its actions (src/gemini.mjs, actOn) —
+{
+  const decider = createDecider({ store, matcher: wordsMatcher });
+  const sent = [];
+  const act = async (said, stage = 'welcome', speaker = null) => {
+    const d = await decider.decide(agent.id, said, { stage, speaker });
+    return { d, ...actOn(agent, d, { sendOsc: (t, a, args) => sent.push({ a, args }), random: () => 0 }) };
+  };
+  const lights = await act('turn on the lights');
+  check(lights.d.pattern && lights.d.pattern.id === 'lights' && sent.length === 1 && sent[0].a === '/garden/lights' && lights.events[0].type === 'osc' && lights.events[0].to[0] === `127.0.0.1:${udp.address().port}`,
+    'act: "turn on the lights" → the pattern Lights, its OSC goes out (to oscTo)', { d: lights.d.pattern, sent });
+  const walk = await act('can you suggest a walk');
+  check(walk.stage === 'walk' && walk.events.some((e) => e.type === 'ui.choices' && e.options.length === 3) && walk.events.some((e) => e.type === 'stage' && e.from === 'welcome' && e.stage === 'walk'),
+    'act: choices shown, and the stage changes', walk.events);
+  check(/now in the stage "Choosing a walk" \(id "walk"\)/.test(stageLine(agent, 'walk')), 'act: Gemini is told the new stage', stageLine(agent, 'walk'));
+  const plant = await act('tell me about the lavender');
+  check(plant.d.entry && plant.d.entry.key === 'Lavender' && json(plant.events) === json([{ type: 'signal', name: 'show-plant', value: 'Lavender' }]),
+    'act: a mention fills the action with its entry (signal show-plant = Lavender)', plant.events);
+  const n = sent.length;
+  const free = await act('what a lovely sunny day');
+  const secretNobody = await act('open the secret garden');
+  check(free.events.length === 0 && sent.length === n && secretNobody.events.length === 0, 'act: nothing fits, or a pattern kept for someone and no voice known: nothing done', [free.d.kind, secretNobody.d.kind]);
 }
 
 // — 2. what Gemini reads, and its tool (app/public/js/gemini-prompt.js) —
@@ -136,16 +161,23 @@ else {
     check(r1 && r1.name === 'run_pattern' && /^Now say exactly these words, and nothing more: "We are open every day from nine to six/.test(r1.response.result),
       'studio: Gemini calls run_pattern, and is told the line to say', r1);
     const traced = await until(async () => /Opening hours/.test(await page.textContent('#trace li:first-child .took')) && page.textContent('#trace li:first-child'), 3000);
-    check(traced && /when do you open\?/.test(traced) && /decided by Gemini\./.test(traced), '"Why it answered": the sentence, the pattern, decided by Gemini', traced);
+    check(traced && /when do you open\?/.test(traced) && /decided by Words in \d+ ms: VIK does its actions, Gemini answers in its own words\./.test(traced),
+      '"Why it answered": the sentence, the pattern, decided by VIK\'s decision model (the words matcher here)', traced);
     const r2 = await ask('can you suggest a walk?', { id: 'suggest-a-walk' });
     const choices = await until(async () => { const b = await page.$$eval('#choices button', (x) => x.map((y) => y.textContent)); return b.length === 3 && b; }, 3000);
     const staged = await until(async () => /Now in the stage walk/.test(await page.textContent('#trace li:first-child')), 3000);
+    const toldStage = await until(() => gem.log.find((l) => l.kind === 'clientContent' && /now in the stage "Choosing a walk"/.test(l.msg.clientContent.turns[0].parts[0].text)), 4000);
+    const cut = gem.log.filter((l) => l.kind === 'clientContent').slice(-3).map((l) => l.msg.clientContent.turns[0].parts[0].text);
+    check(toldStage && toldStage.msg.clientContent.turnComplete === false && r2 && gem.log.indexOf(toldStage) > gem.log.indexOf(gem.log.find((l) => l.kind === 'clientContent' && /suggest a walk/.test(JSON.stringify(l.msg)))),
+      'studio: Gemini is told the new stage, as context, after its reply (not while it prepares it: that would cut it off)', cut);
     const r3 = await ask('flowers please', { id: 'walk-chosen' });
     check(/With pleasure!/.test(r2.response.result) && choices && staged && /^Now answer as yourself, following this instruction: Suggest/.test(r3.response.result),
       'studio: a pattern\'s choices show, the stage changes, and the next stage\'s pattern runs', { choices, r3: r3.response.result });
     const r4 = await ask('turn on the lights', { id: 'lights' });
     const osc = await until(() => oscGot.find((m) => m.address === '/garden/lights'), 3000);
-    check(/the lights are on/.test(r4.response.result) && osc && osc.args[0] === 1, 'studio: OSC goes out from this computer (to oscTo)', osc);
+    await sleep(500);
+    check(/the lights are on/.test(r4.response.result) && osc && osc.args[0] === 1 && oscGot.filter((m) => m.address === '/garden/lights').length === 1,
+      'studio: OSC goes out from this computer (to oscTo), once (VIK\'s decision; Gemini\'s call sends none)', oscGot);
     // a client's signal: its pattern, run here, and Gemini says its line
     const before = clientTexts().length;
     await page.evaluate(async () => { const m = await import('/public/js/gemini-patterns.js'); await m.sendSignal(window.agent, 'visitor-near', ''); });
