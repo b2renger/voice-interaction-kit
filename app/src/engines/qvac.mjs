@@ -1,5 +1,6 @@
-// QVAC engine: speech recognition (Whisper + Silero VAD), language model (llama.cpp) and voice
-// (Supertonic or Chatterbox), all local, through the @qvac/sdk SDK (tested against version 0.21 of its source code).
+// QVAC engine: speech recognition (Whisper + Silero VAD, or Parakeet: TranscribePsy), language model (llama.cpp) and
+// voice (Supertonic, Chatterbox or Audio8), all local, through the @qvac/sdk SDK (tested against version 0.27 of its
+// source code, and its real models on 2026-12-14; 0.21 until 3.8.8).
 //
 // Interface shared by the engines (see engines/mock.mjs):
 //   prepare(settings, onProgress)                      loads / reloads the models for these settings
@@ -9,11 +10,13 @@
 //   generate({system, history, temperature, onDelta})   → {done: Promise<{text, firstTokenMs}>, cancel()}
 //   speak({voice, speed, language, engine}) → {write(phrase), end(), cancel(), frames: AsyncIterable}
 //
-// The local voice engines (setting localVoiceEngine), from QVAC 0.21's text-to-speech docs and schemas:
+// The local voice engines (setting localVoiceEngine), from QVAC's text-to-speech docs and schemas:
 //   supertonic  fast, 10 preset voices (F1–F5, M1–M5), 31 languages; voice, speed and language at load time.
 //   chatterbox  multilingual (not ja/zh here: they need extra tokenizer assets); a T3 model + an S3Gen companion,
 //               optional voice cloning from a WAV (an agent's recorded voice, or referenceAudio in config.json). 24 kHz. Every output carries
 //               Resemble's Perth watermark.
+//   audio8      (QVAC 0.27) multilingual, a voice of its own, the language read from the text; a language model and an
+//               audio decoder. 44.1 kHz. Fast with a graphics card or a Mac, ~10 s a sentence on the processor alone.
 // A fourth voice, Zonos (a voice designed with sliders), does not go through QVAC: engines/zonos.mjs wraps this
 // engine and speaks through a Zonos server. Here 'zonos' is an unknown voice engine, so Supertonic is prepared:
 // it is the voice that takes over when no Zonos server answers.
@@ -51,6 +54,21 @@ function cachedFile(c) {
   } catch { /* nothing downloaded yet */ }
   return null;
 }
+
+/**
+ * Catalogue entries VIK keeps as they were (vik: true). QVAC 0.27 moved EmbeddingGemma, the decision model, from
+ * Hugging Face to its own registry, as another file: everyone would have downloaded it again (334 MB), a network
+ * that blocks QVAC's peer-to-peer registry could no longer get it, and the matcher's calibration was measured on
+ * this file. Taken from QVAC 0.21's catalogue; always downloaded over HTTPS.
+ */
+const HF_EMBEDDINGGEMMA = 'unsloth/embeddinggemma-300m-GGUF/resolve/6661a6504c30d8304af13455cb4a5d4f5bc6011f/embeddinggemma-300M-Q8_0.gguf';
+export const PINNED = {
+  EMBEDDINGGEMMA_300M_Q8_0: {
+    vik: true, name: 'EMBEDDINGGEMMA_300M_Q8_0', src: `registry://hf/${HF_EMBEDDINGGEMMA}`, registryPath: HF_EMBEDDINGGEMMA, registrySource: 'hf',
+    modelId: 'embeddinggemma-300M-Q8_0.gguf', addon: 'embeddings', engine: 'llamacpp-embedding', expectedSize: 328577056,
+    sha256Checksum: 'a0f7b4e13c397a6e1b32c2de75b1f65a14c92ec524d5f674d94a4290a1c4969b',
+  },
+};
 
 /**
  * Downloads catalogue model `c` over HTTPS from `url` (the mirror, config "modelMirror") into QVAC's models
@@ -100,14 +118,17 @@ export async function downloadFromMirror(c, url, onProgress = () => {}, stallS =
  * empty terminal window that stopped the models when closed. Here the worker gets no window: windowsHide, and
  * no inherited handle (Windows only skips the console when none is inherited). Its stdout is relayed to ours,
  * so `npm start` still shows it. Applied once; any other program starts as before.
+ * Since QVAC 0.27 the worker talks to the SDK through a 4th channel (bare-sidecar's 'overlapped' pipe): the
+ * channels after the first three are kept as they are.
  */
 export function hideWorkerConsole(cp = childProcess, platform = process.platform) {
   if (platform !== 'win32' || cp.spawn.vikHidesWorker) return;
   const spawn = cp.spawn;
   const hidden = function (file, args, opts) {
     if (!/(^|[\\/])bare\.exe$/i.test(String(file)) || !Array.isArray(args) || !opts || typeof opts !== 'object') return spawn.apply(this, arguments);
-    const err = Array.isArray(opts.stdio) && opts.stdio[2] !== undefined ? opts.stdio[2] : 'pipe';
-    const child = spawn.call(this, file, args, { ...opts, windowsHide: true, stdio: ['ignore', 'pipe', err] });
+    const io = Array.isArray(opts.stdio) ? opts.stdio : [];
+    const err = io[2] !== undefined ? io[2] : 'pipe';
+    const child = spawn.call(this, file, args, { ...opts, windowsHide: true, stdio: ['ignore', 'pipe', err, ...io.slice(3)] });
     if (child && child.stdout) child.stdout.on('data', (d) => { try { process.stdout.write(d); } catch { /* no console */ } });
     return child;
   };
@@ -115,12 +136,64 @@ export function hideWorkerConsole(cp = childProcess, platform = process.platform
   cp.spawn = hidden;
 }
 
+/**
+ * A speech detector on the sound level, for Parakeet (QVAC's Silero detector only works with Whisper). It follows
+ * the background noise, and calls a 20 ms frame speech when it is `margin` dB above it (and above -55 dBFS).
+ * Speech starts after 100 ms of it (200 ms when startSensitivity is 'low'), and a segment ends after 300 ms without
+ * it (500 ms when endSensitivity is 'low'; the end of turn is longer: openParakeet counts it). A steady noise louder
+ * than speech is learned too, slowly, and a segment ends after 30 s (as Whisper's max_speech_duration_s): a fan does
+ * not keep a turn open for ever. push(pcm s16le) → the changes, in order: ['start'] or ['end'] (or nothing).
+ */
+export function createLevelDetector({ startSensitivity = 'high', endSensitivity = 'high' } = {}) {
+  const FRAME = 320;                                   // 20 ms at 16 kHz
+  const margin = startSensitivity === 'low' ? 15 : 10;
+  const startFrames = startSensitivity === 'low' ? 10 : 5;            // 200 ms, 100 ms
+  const silenceFrames = endSensitivity === 'low' ? 25 : 15;           // 500 ms, 300 ms
+  const MAX_FRAMES = 1500;                                            // 30 s
+  let floor = -60;
+  let long = 0;
+  let speaking = false;
+  let voiced = 0;
+  let quiet = 0;
+  let rest = new Int16Array(0);
+  return {
+    get speaking() { return speaking; },
+    push(pcm) {
+      const all = new Int16Array(rest.length + pcm.length);
+      all.set(rest); all.set(pcm, rest.length);
+      const events = [];
+      let i = 0;
+      for (; i + FRAME <= all.length; i += FRAME) {
+        let e = 0;
+        for (let j = i; j < i + FRAME; j++) e += all[j] * all[j];
+        const db = 20 * Math.log10(Math.sqrt(e / FRAME) / 32768 + 1e-9);
+        const threshold = Math.max(-55, floor + margin) - (speaking ? 3 : 0);
+        const voice = db > threshold;
+        if (!voice) floor = db < floor ? floor * 0.7 + db * 0.3 : floor * 0.995 + db * 0.005;
+        else floor = floor * 0.9995 + db * 0.0005;
+        if (!speaking) {
+          voiced = voice ? voiced + 1 : 0;
+          if (voiced >= startFrames) { speaking = true; quiet = 0; long = 0; events.push('start'); }
+        } else {
+          quiet = voice ? 0 : quiet + 1;
+          if (quiet >= silenceFrames || ++long >= MAX_FRAMES) {
+            if (long >= MAX_FRAMES) floor = db;              // what went on that long is the background
+            speaking = false; voiced = 0; events.push('end');
+          }
+        }
+      }
+      rest = all.slice(i);
+      return events;
+    },
+  };
+}
+
 // (Parler was one until 3.8.0: English only, and poor in French. An agent still set to it speaks with Supertonic.)
-export const VOICE_ENGINES = ['supertonic', 'chatterbox'];
+export const VOICE_ENGINES = ['supertonic', 'chatterbox', 'audio8'];
 const SUPERTONIC_VOICES = ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'];
 // Chatterbox multilingual languages, minus ja and zh (they need mecabDictSrc / cangjieTsvSrc)
 const CHATTERBOX_LANGUAGES = ['en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'pl', 'tr', 'sv', 'da', 'fi', 'no', 'el', 'ms', 'sw', 'ar', 'ko', 'he', 'ru', 'hi'];
-const NATIVE_RATE = { supertonic: 44100, chatterbox: 24000 };
+const NATIVE_RATE = { supertonic: 44100, chatterbox: 24000, audio8: 44100 };
 export function voiceEngineOf(s) { return VOICE_ENGINES.includes(s && s.localVoiceEngine) ? s.localVoiceEngine : 'supertonic'; }
 /**
  * Chatterbox (o: its section of config.json) uses the graphics card on a Mac only, unless its own useGpu says
@@ -143,9 +216,11 @@ export async function createQvacEngine(config, log) {
   } catch (e) {
     throw new Error(`The QVAC SDK is not installed: run "npm install" in the app folder. (${e.message})`);
   }
+  // The catalogue: VIK's own entries (PINNED) before QVAC's.
+  const cat = (name) => (Object.hasOwn(PINNED, name) ? PINNED[name] : sdk[name]);
   const M = config.models;
   const st = {
-    asr: null, asrKey: '', asrBase: '', asrSrc: String(M.asr.src), llm: null, llmKey: '', llmSrc: String(M.llm.src),
+    asr: null, asrKey: '', asrBase: '', asrSrc: String(M.asr.src), asrKind: 'whisper', llm: null, llmKey: '', llmSrc: String(M.llm.src),
     tts: null, ttsKey: '', ttsRate: 44100, ttsEngine: 'supertonic', ttsSrc: String(M.tts.src),
     asrClosing: null, asrDrainedAt: 0,
     embed: null, embedTried: false, matcher: null,   // the decision model (EmbeddingGemma), loaded once
@@ -155,12 +230,14 @@ export async function createQvacEngine(config, log) {
    * config's own. A persona file (shared between students) can thus only pick a model the config offers.
    */
   const pick = (wanted, m) => (wanted && (m.choices || []).some((c) => c && c.src === wanted) ? String(wanted) : String(m.src));
+  /** Parakeet (TranscribePsy…) or Whisper, from the catalogue: they listen differently (openAsr). */
+  const asrKindOf = (src) => (cat(src) && cat(src).addon === 'parakeet' ? 'parakeet' : 'whisper');
   /** What the window offers: the config's model first if "choices" lacks it, then each choice. */
   function offer(m) {
     const list = (m.choices || []).filter((c) => c && c.src);
     if (!list.some((c) => c.src === String(m.src))) list.unshift({ src: String(m.src), label: String(m.src) });
     return list.map((c) => {
-      const e = sdk[c.src] && sdk[c.src].src ? sdk[c.src] : null;
+      const e = cat(c.src) && cat(c.src).src ? cat(c.src) : null;
       // here: null for a path or a URL from config.json (not in the catalogue: unknown)
       return { src: c.src, label: String(c.label || c.src), default: c.src === String(m.src), size: e ? e.expectedSize || 0 : 0, here: e ? !!cachedFile(e) : null, p2pOnly: e ? p2pOnly(e) : false };
     });
@@ -185,7 +262,7 @@ export async function createQvacEngine(config, log) {
    * If the mirror fails, QVAC's peer-to-peer network is tried as before.
    */
   async function viaMirror(name, stage, onProgress) {
-    const c = sdk[name];
+    const c = cat(name);
     const url = c && c.src && !cachedFile(c) && mirrorUrl(c);
     if (!url) return;
     const t0 = Date.now();
@@ -199,18 +276,18 @@ export async function createQvacEngine(config, log) {
 
   /** A model source: a name from the QVAC catalogue (e.g. WHISPER_SMALL_Q8_0), a local path or a URL. */
   function source(name, modelType) {
-    const c = sdk[name];
+    const c = cat(name);
     if (!c || typeof c !== 'object' || !c.src) return { modelSrc: name, modelType };
     const file = cachedFile(c);
     if (file) return { modelSrc: file, modelType };
     const http = hfUrl(c);
-    if (config.download === 'http' && http) return { modelSrc: http, modelType };
+    if ((config.download === 'http' || c.vik) && http) return { modelSrc: http, modelType };
     if (config.download !== 'p2p' && http) return { modelSrc: c, modelType, fallbackSrc: http };
     return { modelSrc: c, modelType };
   }
   /** A companion file (Chatterbox's S3Gen…): the catalogue entry itself, or a local path / URL. */
   function asset(name) {
-    const c = sdk[name];
+    const c = cat(name);
     if (c && typeof c === 'object' && c.src) return cachedFile(c) || c;
     return localPath(name);
   }
@@ -222,23 +299,28 @@ export async function createQvacEngine(config, log) {
   }
   // A companion file takes no fallbackSrc, so unless "p2p" Silero comes straight from Hugging Face.
   function vadSource() {
-    const c = sdk[M.asr.vad];
+    const c = cat(M.asr.vad);
     if (!c || !c.src) return M.asr.vad;
     return cachedFile(c) || (config.download !== 'p2p' && hfUrl(c)) || c;
   }
 
-  /** Every catalogue model these settings can use (all the voices), and whether it is on this computer. */
+  /**
+   * Every catalogue model these settings can use (the voices of 3.8: Supertonic, Chatterbox), and whether it is on
+   * this computer. Audio8 (841 MB, not on the mirror) only once it is the voice in use, as the other models.
+   */
   function models() {
     const C = M.tts.chatterbox || {};
+    const A = M.tts.audio8 || {};
     const wanted = [
       ['speech recognition', st.asrSrc], ['voice detection', M.asr.vad], ['language model', st.llmSrc], ['voice (supertonic)', M.tts.src],
       ['voice (chatterbox)', C.src || 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0'],
       ['voice (chatterbox, part 2)', C.s3gen || 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0'],
+      ...(st.ttsEngine === 'audio8' ? [['voice (audio8)', A.src || 'TTS_LM_MULTILINGUAL_AUDIO8_Q4_0'], ['voice (audio8, part 2)', A.decoder || 'TTS_CODEC_DECODER_AUDIO8_Q8_0']] : []),
       ['decision model', (M.decide || {}).src],
     ];
     const seen = new Set();
-    return wanted.filter(([, n]) => sdk[n] && sdk[n].src && !seen.has(n) && seen.add(n))
-      .map(([stage, name]) => ({ stage, name, size: sdk[name].expectedSize || 0, p2pOnly: p2pOnly(sdk[name]), mirror: mirrorUrl(sdk[name]), file: cachedFile(sdk[name]) }));
+    return wanted.filter(([, n]) => cat(n) && cat(n).src && !seen.has(n) && seen.add(n))
+      .map(([stage, name]) => ({ stage, name, size: cat(name).expectedSize || 0, p2pOnly: p2pOnly(cat(name)), mirror: mirrorUrl(cat(name)), file: cachedFile(cat(name)) }));
   }
 
   /**
@@ -252,7 +334,7 @@ export async function createQvacEngine(config, log) {
     const failed = [];
     for (const [i, m] of todo.entries()) {
       const stage = `${i + 1}/${todo.length} ${m.stage}`;
-      const c = sdk[m.name];
+      const c = cat(m.name);
       if (m.mirror) {
         onProgress({ stage, progress: 0 });
         try {
@@ -263,7 +345,7 @@ export async function createQvacEngine(config, log) {
           log(`✖ ${m.stage}: the mirror (${m.mirror}): ${e.message}. Trying QVAC's peer-to-peer network.`);
         }
       }
-      const http = config.download !== 'p2p' && hfUrl(c);
+      const http = (config.download !== 'p2p' || c.vik) && hfUrl(c);
       let last = { stage, progress: 0 };
       let lastAt = Date.now();
       let stalled = false;
@@ -350,6 +432,103 @@ export async function createQvacEngine(config, log) {
     try { await sdk.unloadModel({ modelId: id, autoClose: false }); } catch (e) { log(`(unloading: ${e.message})`); }
   }
 
+  /**
+   * Listening with Parakeet (TranscribePsy). QVAC tells no end of turn for it, and (measured on 2026-12-14) a stream
+   * that starts on background noise invents words ("Thank you.") and can lose the sentence after them, and its last
+   * words only come out when the stream ends. So VIK listens itself: a level detector (createLevelDetector) opens a
+   * stream when speech starts, with the 300 ms before it; endSilenceMs of silence ends that stream, its last words
+   * come out (~60 ms), and only then is the end of the turn told, its text complete. A turn that gave no text (a
+   * cough, a door) ends without a word. The pieces of text cut through words and carry their own spaces: they are
+   * passed glued (session.mjs onText).
+   */
+  function openParakeet(opts, cb) {
+    const RATE = 16000;
+    const PRE = Math.round(RATE * 0.3);
+    const endSilence = Math.round((RATE * clamp(num(opts.endSilenceMs, 800), 200, 5000)) / 1000);
+    const segmentSilence = (opts.endSensitivity === 'low' ? 500 : 300) * (RATE / 1000);   // already silent at 'end'
+    const detector = createLevelDetector(opts);
+    let closed = false;
+    let pre = [];                                      // the audio before the speech (Int16Array pieces, PRE samples)
+    let turn = null;
+    let quiet = -1;                                    // samples of silence since the speech ended (-1: none counted)
+    let chain = asrReleased();                         // one stream at a time: the next opens once this one is released
+    const bufOf = (p) => Buffer.from(p.buffer, p.byteOffset, p.byteLength);
+
+    function newTurn() {
+      let session = null;
+      let ended = false;
+      let heard = false;
+      const queued = [];
+      const ready = chain.then(async () => {
+        if (closed && !queued.length) return;
+        session = await sdk.transcribeStream({ modelId: st.asr });
+        for (const b of queued.splice(0)) session.write(b);
+        if (ended) session.end();
+      });
+      const done = ready.then(async () => {
+        if (!session) return;
+        for await (const ev of session) {
+          // Parakeet's pieces come as plain strings (Whisper's as {type: 'text'})
+          const text = typeof ev === 'string' ? ev : ev && ev.type === 'text' ? String(ev.text || '') : '';
+          if (!text.trim()) continue;
+          heard = true;
+          if (!closed) cb.onText(text, true);
+        }
+      }).finally(() => { st.asrDrainedAt = Date.now(); });
+      // QVAC releases a stream a little after it has drained (ASR_RELEASE_MS): the next one waits that long
+      chain = done.catch(() => {}).then(() => new Promise((r) => setTimeout(r, ASR_RELEASE_MS)));
+      done.catch((e) => { if (!closed) cb.onError(e); });
+      return {
+        write(b) { if (session) session.write(b); else queued.push(b); },
+        end() { if (!ended) { ended = true; if (session) session.end(); } return done; },
+        get heard() { return heard; },
+      };
+    }
+    function finishTurn() {
+      const t = turn;
+      turn = null; quiet = -1;
+      const done = t.end();
+      st.asrClosing = chain;                          // every stream still to end (and be released)
+      done.then(() => { if (!closed && t.heard) cb.onEndOfTurn(true); }, () => {});
+    }
+
+    return {
+      write(buf) {
+        if (closed) return;
+        const b = Buffer.from(buf);
+        const pcm = new Int16Array(b.buffer, b.byteOffset, b.byteLength >> 1);
+        for (const ev of detector.push(pcm)) {
+          if (ev === 'start') {
+            quiet = -1;
+            if (!turn) { turn = newTurn(); for (const p of pre) turn.write(bufOf(p)); pre = []; }
+            cb.onVad(true);
+          } else {
+            quiet = segmentSilence;
+            cb.onVad(false);
+          }
+        }
+        if (turn) {
+          turn.write(b);
+          if (quiet >= 0 && (quiet += pcm.length) >= endSilence) finishTurn();
+        } else {
+          pre.push(pcm);
+          let n = pre.reduce((a, p) => a + p.length, 0);
+          while (pre.length > 1 && n - pre[0].length >= PRE) n -= pre.shift().length;
+        }
+      },
+      close() {
+        if (closed) return;
+        closed = true;
+        const t = turn;
+        turn = null;
+        if (t) t.end();
+        // every stream still to end, even one still waiting to open (a model is never unloaded under it); one that
+        // does not end within 3 s is left behind
+        st.asrClosing = Promise.race([chain, new Promise((r) => setTimeout(r, 3000))]);
+      },
+    };
+  }
+
   return {
     name: 'qvac',
     models,
@@ -372,41 +551,59 @@ export async function createQvacEngine(config, log) {
     /** voiceOnly: the voice alone (Voice & timing → Listen): never a reload of speech recognition or the language model. */
     async prepare(s, onProgress, { voiceOnly = false } = {}) {
       if (!voiceOnly) {
-        // — speech recognition: language and sensitivity are load-time settings —
+        // — speech recognition: Whisper (QVAC's Silero detector cuts the speech), or Parakeet (openParakeet) —
         const endSilence = clamp(num(s.endSilenceMs, 800), 200, 5000);
-        const asrConfig = {
-          vadModelSrc: vadSource(),
-          audio_format: 's16le',
-          language: s.language || M.asr.language || 'en',
-          strategy: 'greedy',
-          n_threads: M.asr.threads || 4,
-          no_timestamps: true,
-          suppress_blank: true,
-          suppress_nst: true,
-          temperature: 0,
-          vad_params: {
-            threshold: s.startSensitivity === 'low' ? 0.6 : 0.45,
-            min_speech_duration_ms: 250,
-            // a sentence is transcribed after this silence; it stays shorter than the end of turn
-            min_silence_duration_ms: Math.min(s.endSensitivity === 'low' ? 500 : 300, Math.max(150, endSilence - 150)),
-            max_speech_duration_s: 30,
-            speech_pad_ms: 100,
-          },
-          contextParams: { use_gpu: M.asr.useGpu !== false },
-        };
         const asrSrc = pick(s.localAsr, M.asr);
+        const kind = asrKindOf(asrSrc);
+        const language = s.language || M.asr.language || 'en';
+        const gpu = M.asr.useGpu !== false;
+        let asrConfig; let inPlace; let onCpu;
+        if (kind === 'parakeet') {
+          // Measured on 2026-12-14 (TranscribePsy EU, RTX 3050 Ti): with 500 ms windows and 1 s of look-ahead the last
+          // words come 0.6–1.2 s after the speech (2.2–2.8 s with the model's 2 s); 500 ms of look-ahead lost a short
+          // sentence. Its route: the English trunk, or the other languages' adapters ('auto' waits for 20 s of audio).
+          asrConfig = {
+            streaming: true, streamingChunkMs: 500, streamingRightLookaheadMs: 1000, streamingEmitPartials: false,
+            language: /^en\b/.test(language) ? 'en' : 'other', threads: M.asr.threads || 4, prewarm: true, useGpu: gpu,
+          };
+          inPlace = { language: asrConfig.language };
+          onCpu = { ...asrConfig, useGpu: false };
+        } else {
+          asrConfig = {
+            vadModelSrc: vadSource(),
+            audio_format: 's16le',
+            language,
+            strategy: 'greedy',
+            n_threads: M.asr.threads || 4,
+            no_timestamps: true,
+            suppress_blank: true,
+            suppress_nst: true,
+            temperature: 0,
+            vad_params: {
+              threshold: s.startSensitivity === 'low' ? 0.6 : 0.45,
+              min_speech_duration_ms: 250,
+              // a sentence is transcribed after this silence; it stays shorter than the end of turn
+              min_silence_duration_ms: Math.min(s.endSensitivity === 'low' ? 500 : 300, Math.max(150, endSilence - 150)),
+              max_speech_duration_s: 30,
+              speech_pad_ms: 100,
+            },
+            contextParams: { use_gpu: gpu },
+          };
+          inPlace = { language: asrConfig.language, vad_params: asrConfig.vad_params };
+          onCpu = { ...asrConfig, contextParams: { use_gpu: false } };
+        }
         const asrKey = JSON.stringify([asrSrc, asrConfig]);
         // The language and the detection (vad_params) change in place: QVAC applies them to the loaded model
         // (asr-ggml reload(): no new whisper context). Another agent, its sensitivities, the conversation's language
         // then cost no reload. Only another model, the graphics card or the VAD model need a load.
-        const { language, vad_params, ...fixed } = asrConfig;
+        const { language: _language, vad_params: _vad, ...fixed } = asrConfig;
         const asrBase = JSON.stringify([asrSrc, fixed]);
         if (asrKey !== st.asrKey) {
           await asrReleased();                             // the current stream must be released before changing the model
           let tuned = false;
           if (st.asr && asrBase === st.asrBase) {
             try {
-              await sdk.loadModel({ modelId: st.asr, modelType: 'whisper', modelConfig: { language, vad_params } });
+              await sdk.loadModel({ modelId: st.asr, modelType: kind, modelConfig: inPlace });
               tuned = true;
               log(`▸ speech recognition: now ${language}, without reloading`);
             } catch (e) {
@@ -417,21 +614,21 @@ export async function createQvacEngine(config, log) {
             await unload(st.asr);
             st.asr = null; st.asrKey = ''; st.asrBase = '';  // if the load fails, the next prepare loads again
             try {
-              st.asr = await load('speech recognition', source(asrSrc, 'whisper'), asrConfig, onProgress);
+              st.asr = await load('speech recognition', source(asrSrc, kind), asrConfig, onProgress);
             } catch (e) {
               // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
               // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
-              if (!asrConfig.contextParams.use_gpu) throw new Error(`Speech recognition (${asrSrc}) could not load: ${e.message}`);
+              if (!gpu) throw new Error(`Speech recognition (${asrSrc}) could not load: ${e.message}`);
               log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
               try {
-                st.asr = await load('speech recognition', source(asrSrc, 'whisper'), { ...asrConfig, contextParams: { use_gpu: false } }, onProgress);
+                st.asr = await load('speech recognition', source(asrSrc, kind), onCpu, onProgress);
               } catch (e2) {
                 throw new Error(`Speech recognition (${asrSrc}) could not load, neither on the graphics card (${e.message}) nor on the processor (${e2.message}). Click Start to try again.`);
               }
             }
             st.asrBase = asrBase;
           }
-          st.asrKey = asrKey; st.asrSrc = asrSrc;
+          st.asrKey = asrKey; st.asrSrc = asrSrc; st.asrKind = kind;
         }
         // — the language model: none while a farm or a service answers (llm), so its memory is free —
         if (s.llm === 'farm' || s.llm === 'service') {
@@ -467,6 +664,17 @@ export async function createQvacEngine(config, log) {
         // the voice to clone: the agent's recording (a saved voice; app-server.mjs gives its path), or config.json's
         const reference = String(s.referenceAudioPath || C.referenceAudio || '').trim();
         if (reference) ttsConfig.referenceAudioSrc = localPath(reference);
+      } else if (engine === 'audio8') {
+        // Audio8: its own voice (seed fixed: the same one each time), no speed, the language read from the text.
+        // Measured on 2026-12-14 (RTX 3050 Ti): 1.5–1.8 s per sentence on the graphics card, ~10 s on the processor.
+        const A = M.tts.audio8 || {};
+        ttsSrc = String(A.src || 'TTS_LM_MULTILINGUAL_AUDIO8_Q4_0');
+        ttsConfig = {
+          ttsEngine: 'audio8',
+          audio8CodecDecoderModelSrc: asset(A.decoder || 'TTS_CODEC_DECODER_AUDIO8_Q8_0'),
+          useGpu: A.useGpu == null ? M.tts.useGpu !== false : A.useGpu !== false,
+          seed: 42,
+        };
       } else {
         ttsSrc = String(M.tts.src);
         ttsConfig = {
@@ -489,6 +697,11 @@ export async function createQvacEngine(config, log) {
           await viaMirror(s3gen, 'voice (chatterbox, part 2)', onProgress);
           ttsConfig.s3genModelSrc = asset(s3gen);
         }
+        if (engine === 'audio8') {
+          const decoder = (M.tts.audio8 || {}).decoder || 'TTS_CODEC_DECODER_AUDIO8_Q8_0';
+          await viaMirror(decoder, 'voice (audio8, part 2)', onProgress);
+          ttsConfig.audio8CodecDecoderModelSrc = asset(decoder);
+        }
         st.tts = await load(`voice (${engine})`, source(ttsSrc, 'tts'), ttsConfig, onProgress);
         st.ttsKey = JSON.stringify([ttsSrc, ttsConfig]); st.ttsEngine = engine; st.ttsSrc = ttsSrc; st.ttsRate = NATIVE_RATE[engine];
       }
@@ -500,6 +713,7 @@ export async function createQvacEngine(config, log) {
     // previous one has finished closing. So we close cleanly (end, then let the stream drain)
     // and the next stream waits for that close.
     openAsr(opts, cb) {
+      if (st.asrKind === 'parakeet') return openParakeet(opts, cb);
       let closed = false;
       let session = null;
       const queued = [];

@@ -13,7 +13,7 @@ import { loadZonos } from './zonos.js';
 import { followLoading } from './talk.js';
 
 const KEYS = ['localVoiceEngine', 'localVoice', 'localSpeed', 'zonosVoice', 'voiceDesign', 'referenceAudio'];
-const ENGINE = { supertonic: 'Supertonic', chatterbox: 'Chatterbox', zonos: 'Zonos' };
+const ENGINE = { supertonic: 'Supertonic', chatterbox: 'Chatterbox', audio8: 'Audio8', zonos: 'Zonos' };
 let others = [];              // the voices of the other agents: [{agent, title, id, name, settings}]
 let push = () => {};
 
@@ -82,7 +82,7 @@ async function listen(voiceSettings, language = $('#voiceLang').value, text = $(
     if (voice.localVoiceEngine === 'zonos' && settings().engine === 'local') await loadZonos(true);
     // what loads (as the top bar says), then the sentence being made: Chatterbox on Windows takes long
     const t0 = Date.now();
-    const slow = voice.localVoiceEngine === 'chatterbox' ? ' (Chatterbox on Windows can take a minute)' : '';
+    const slow = voice.localVoiceEngine === 'chatterbox' ? ' (Chatterbox on Windows can take a minute)' : voice.localVoiceEngine === 'audio8' ? ' (Audio8 without a graphics card takes about ten seconds)' : '';
     const blob = await followLoading(api.testVoice({ agent: state.agentId, ...voice }, language, text),
       (loading) => note(loading || `Saying the sentence… ${Math.round((Date.now() - t0) / 1000)} s${slow}`));
     const audio = new Audio(URL.createObjectURL(blob));

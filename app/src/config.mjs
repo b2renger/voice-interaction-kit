@@ -20,6 +20,8 @@ export function loadConfig(file) {
           { src: 'WHISPER_BASE_Q8_0', label: 'Whisper base — fast, a few mistakes' },
           { src: 'WHISPER_SMALL_Q8_0', label: 'Whisper small — accurate' },
           { src: 'WHISPER_LARGE_V3_TURBO', label: 'Whisper large v3 turbo — the most accurate, slow without a graphics card' },
+          // Parakeet, not Whisper (engines/qvac.mjs, openParakeet): 25 European languages, needs a graphics card or a Mac
+          { src: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0', label: 'TranscribePsy EU (experimental) — 25 European languages, good in French, needs a graphics card' },
         ],
       },
       llm: {
@@ -28,6 +30,7 @@ export function loadConfig(file) {
           { src: 'QWEN3_600M_INST_Q4', label: 'Qwen3 0.6B — the fastest, simple replies' },
           { src: 'LLAMA_3_2_1B_INST_Q4_0', label: 'Llama 3.2 1B — fast, best in English' },
           { src: 'QWEN3_1_7B_INST_Q4', label: 'Qwen3 1.7B — balanced' },
+          { src: 'QWEN3_5_2B_MTP_Q4_K_M', label: 'Qwen3.5 2B — newer, fluent, longer replies' },
           { src: 'QWEN3_4B_Q4_K_M', label: 'Qwen3 4B — smarter, slower: a graphics card helps' },
           { src: 'QWEN3_8B_INST_Q4_K_M', label: 'Qwen3 8B — the smartest here, needs a strong graphics card' },
         ],
@@ -40,6 +43,9 @@ export function loadConfig(file) {
         // the other QVAC voice engine (setting localVoiceEngine): Chatterbox (multilingual; referenceAudio = optional
         // path of a WAV file to clone a voice)
         chatterbox: { src: 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0', s3gen: 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0', referenceAudio: '' },
+        // Audio8 (QVAC 0.27): multilingual, its own voice, reads the language from the text; a language model and
+        // its audio decoder. Fast with a graphics card (or a Mac), slow on the processor alone.
+        audio8: { src: 'TTS_LM_MULTILINGUAL_AUDIO8_Q4_0', decoder: 'TTS_CODEC_DECODER_AUDIO8_Q8_0' },
         // Zonos (ZONOS3-Mini, a voice designed with sliders): not a QVAC model (engines/zonos.mjs).
         // mode 'web': its in-browser engine runs in the studio's window (WebGPU); 'server': a Zonos server at url.
         // voice = a default voice's id or name ('' = the first one); token = a server's access token.
@@ -69,7 +75,7 @@ export function mergeConfig(base, user) {
       asr: { ...base.models.asr, ...m.asr },
       llm: { ...base.models.llm, ...m.llm },
       decide: { ...base.models.decide, ...m.decide },
-      tts: { ...bt, ...tts, chatterbox: { ...bt.chatterbox, ...tts.chatterbox }, zonos: { ...bt.zonos, ...tts.zonos } },
+      tts: { ...bt, ...tts, chatterbox: { ...bt.chatterbox, ...tts.chatterbox }, audio8: { ...bt.audio8, ...tts.audio8 }, zonos: { ...bt.zonos, ...tts.zonos } },
     },
     turn: { ...base.turn, ...turn, smartTurn: { ...(base.turn || {}).smartTurn, ...turn.smartTurn } },
     defaults: { ...base.defaults, ...((user && user.defaults) || {}) },

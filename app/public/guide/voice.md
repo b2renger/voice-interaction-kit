@@ -8,6 +8,7 @@ How the agent sounds, when it takes its turn, and what it does while it thinks. 
 |---|---|---|
 | **Supertonic** | ten preset voices (F1 to F5, M1 to M5), and a speed | fast, 31 languages |
 | **Chatterbox** | many languages, and it can clone a voice | downloads about 1.1 GB on first use; every output carries a watermark |
+| **Audio8** | a natural voice of its own (no voice to pick); it reads the language from the text | downloads about 840 MB on first use; about 1.5 s a sentence with a graphics card (or a Mac), 10 s without one |
 | **Zonos** | a voice you design with sliders: age, gender, pitch, texture, mood | many languages, French included; runs on the graphics card and downloads about 1 GB on first use, see below |
 
 VIK keeps the voice at a steady level, sentence after sentence: a quiet sentence is raised, a loud one lowered (a Zonos voice with a strong design can vary a lot from one sentence to the next).

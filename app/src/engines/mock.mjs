@@ -56,7 +56,7 @@ export async function createMockEngine(config = {}) {
     newConversation() { heardIndex = 0; replyIndex = 0; },
 
     async prepare(settings, onProgress) {
-      voiceEngine = settings && settings.localVoiceEngine === 'chatterbox' ? settings.localVoiceEngine : 'supertonic';
+      voiceEngine = settings && ['chatterbox', 'audio8'].includes(settings.localVoiceEngine) ? settings.localVoiceEngine : 'supertonic';
       if (loaded) return;
       for (const [stage, p] of [['recognition', 50], ['recognition', 100], ['model', 100], ['voice', 100]]) {
         onProgress && onProgress({ stage, progress: p });
@@ -127,7 +127,7 @@ export async function createMockEngine(config = {}) {
     speak({ voice, speed, engine }) {
       const q = new AsyncQueue();
       const rate = 24000;                                              // like the real engines (Supertonic: 24 kHz here)
-      const f0 = engine === 'chatterbox' ? 150 : String(voice || 'F1').startsWith('M') ? 115 : 205;
+      const f0 = engine === 'chatterbox' ? 150 : engine === 'audio8' ? 140 : String(voice || 'F1').startsWith('M') ? 115 : 205;
       const sp = clamp(num(speed, 1), 0.5, 2);
       let chain = Promise.resolve();
       let cancelled = false;

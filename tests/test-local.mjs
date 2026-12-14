@@ -471,8 +471,9 @@ await browser.close();
   await until(async () => (await opts('#llmLocal')).length > 1, 5000);
   const asr = await opts('#asrModels');
   const llm = await opts('#llmLocal');
-  check(asr.length === 4 && /^Whisper small — accurate \(default\)/.test((asr.find((o) => o.v === '') || {}).t), 'studio: "Speech recognition" offers 4 Whisper models, the default marked', asr);
-  check(llm.length === 5 && llm[2].v === '' && llm[2].t === 'Qwen3 1.7B — balanced (default), downloaded', 'studio: the local language model: 5 models, the default marked, downloaded or not', llm);
+  check(asr.length === 5 && /^Whisper small — accurate \(default\)/.test((asr.find((o) => o.v === '') || {}).t) && asr.some((o) => /^TranscribePsy EU \(experimental\)/.test(o.t)),
+    'studio: "Speech recognition" offers 4 Whisper models and TranscribePsy EU, the default marked', asr);
+  check(llm.length === 6 && llm[2].v === '' && llm[2].t === 'Qwen3 1.7B — balanced (default), downloaded' && llm[3].v === 'QWEN3_5_2B_MTP_Q4_K_M', 'studio: the local language model: 6 models (Qwen3.5 2B among them), the default marked, downloaded or not', llm);
   await page.selectOption('#llmLocal', 'QWEN3_4B_Q4_K_M');
   check(await page.evaluate(() => window.agent.settings.localLlm === 'QWEN3_4B_Q4_K_M' && window.agent.settings.llm === 'local'), 'studio: choosing "Qwen3 4B" sets localLlm');
   await page.selectOption('#asrModels', 'WHISPER_BASE_Q8_0');

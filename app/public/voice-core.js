@@ -52,9 +52,9 @@ const VoiceCore = (function () {
   /** The Supertonic voices (QVAC's local TTS engine): F = female, M = male. */
   const LOCAL_VOICES = ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'];
 
-  /** The local voice engines. QVAC's: Supertonic (preset voices), Chatterbox (multilingual, can clone a voice). And Zonos (a voice designed with sliders, spoken by a Zonos
-   *  server on the computer; without one, the default voice speaks). */
-  const LOCAL_VOICE_ENGINES = ['supertonic', 'chatterbox', 'zonos'];   // (Parler: removed in 3.8.0)
+  /** The local voice engines. QVAC's: Supertonic (preset voices), Chatterbox (multilingual, can clone a voice), Audio8 (multilingual, its own
+   *  voice). And Zonos (a voice designed with sliders, spoken by a Zonos server on the computer; without one, the default voice speaks). */
+  const LOCAL_VOICE_ENGINES = ['supertonic', 'chatterbox', 'audio8', 'zonos'];   // (Parler: removed in 3.8.0)
 
   /** The moods an agent can show (set_mood tool / [[mood: …]] tag). */
   const MOODS = ['neutral', 'happy', 'curious', 'focused', 'sorry', 'surprised', 'excited'];
@@ -74,7 +74,7 @@ const VoiceCore = (function () {
     speakingStyle: '',                // Gemini: voice style asked for in the prompt ("slow, calm")
     // — voice —
     geminiVoice: 'Kore',
-    localVoiceEngine: 'supertonic',   // local: 'supertonic' | 'chatterbox' | 'zonos' (a change reloads the voice)
+    localVoiceEngine: 'supertonic',   // local: 'supertonic' | 'chatterbox' | 'audio8' | 'zonos' (a change reloads the voice)
     localVoice: 'F1',                 // Supertonic only
     localSpeed: 1,                    // speed of the local voice (0.5 – 2): Supertonic and Chatterbox
     zonosVoice: '',                   // Zonos only: one of its voices, by id or name ('' = its first)
