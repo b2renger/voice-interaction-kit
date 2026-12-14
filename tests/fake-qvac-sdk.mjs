@@ -1,4 +1,4 @@
-// A FAKE @qvac/sdk: same function names and data shapes as version 0.21
+// A FAKE @qvac/sdk: same function names and data shapes as version 0.27 (0.21 before it)
 // (read from its source code), without any model. It also checks the options it is given.
 // Used to test the adapter app/src/engines/qvac.mjs: QVAC_SDK=<path of this file>.
 import { writeFileSync } from 'node:fs';
@@ -28,6 +28,11 @@ export const QWEN3_600M_INST_Q4 = entry('QWEN3_600M_INST_Q4', 'hf', 'unsloth/Qwe
 export const LLAMA_3_2_1B_INST_Q4_0 = entry('LLAMA_3_2_1B_INST_Q4_0', 'hf', 'unsloth/Llama-3.2-1B-Instruct-GGUF/blob/x/Llama-3.2-1B-Instruct-Q4_0.gguf');
 export const QWEN3_4B_Q4_K_M = entry('QWEN3_4B_Q4_K_M', 'hf', 'unsloth/Qwen3-4B-GGUF/resolve/x/Qwen3-4B-Q4_K_M.gguf');
 export const QWEN3_8B_INST_Q4_K_M = entry('QWEN3_8B_INST_Q4_K_M', 'hf', 'Qwen/Qwen3-8B-GGUF/blob/main/Qwen3-8B-Q4_K_M.gguf');
+// QVAC 0.27's new choices: TranscribePsy (a Parakeet model: addon 'parakeet'), Qwen3.5, the Audio8 voice (2 files)
+export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0 = { ...entry('PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0', 's3', 'qvac_models_compiled/ggml/transcribepsy/x/transcribepsy-250m-eu.gguf'), addon: 'parakeet' };
+export const QWEN3_5_2B_MTP_Q4_K_M = entry('QWEN3_5_2B_MTP_Q4_K_M', 'hf', 'unsloth/Qwen3.5-2B-MTP-GGUF/resolve/x/Qwen3.5-2B-Q4_K_M.gguf');
+export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0 = entry('TTS_LM_MULTILINGUAL_AUDIO8_Q4_0', 's3', 'qvac_models_compiled/ggml/audio8/x/audio8-lm-q4_0.gguf');
+export const TTS_CODEC_DECODER_AUDIO8_Q8_0 = entry('TTS_CODEC_DECODER_AUDIO8_Q8_0', 's3', 'qvac_models_compiled/ggml/audio8/x/audio8-codec-decoder-q8_0.gguf');
 // the decision model (an embedding model)
 export const EMBEDDINGGEMMA_300M_Q8_0 = entry('EMBEDDINGGEMMA_300M_Q8_0', 'hf', 'unsloth/embeddinggemma-300m-GGUF/resolve/x/embeddinggemma-300M-Q8_0.gguf');
 
@@ -37,6 +42,8 @@ const LAVASR = ['lavasrDenoiserModelSrc', 'lavasrEnhancerModelSrc'];
 const TTS_LOAD_KEYS = {
   supertonic: ['ttsEngine', 'language', 'voice', 'ttsSpeed', 'pace', 'ttsNumInferenceSteps', 'useGPU', 'outputSampleRate', 'threads', 'nGpuLayers', 'seed', 'vulkanCacheDir', 'backendsDir', 'openclCacheDir', ...LAVASR],
   parler: ['ttsEngine', 'description', 'voiceDescription', 'voice', 'emotion', 'pitch', 'pace', 'expressivity', 'noise', 'reverb', 'quality', 'useGPU', 'outputSampleRate', 'streamChunkTokens', 'streamFirstChunkTokens', 'threads', 'nGpuLayers', 'seed', 'temperature', 'topK', 'topP', 'maxFrames', 'minNewTokens', 'normalizeNumbers', 'backendsDir', ...LAVASR],
+  // Audio8 (QVAC 0.27 schemas/text-to-speech.ts): no language, no voice, no speed; its decoder is required
+  audio8: ['ttsEngine', 'audio8CodecDecoderModelSrc', 'audio8CodecEncoderModelSrc', 'referenceAudioSrc', 'referenceText', 'greedy', 'temperature', 'topK', 'topP', 'maxFrames', 'useGpu', 'outputSampleRate', 'threads', 'nGpuLayers', 'seed', ...LAVASR],
   chatterbox: ['ttsEngine', 'language', 'voice', 'useGPU', 'outputSampleRate', 'ttsSpeed', 'nCtx', 'kvCacheType', 'streamChunkTokens', 'streamFirstChunkTokens', 'cfmSteps', 'cfgRate', 'threads', 'nGpuLayers', 'seed', 'backendsDir', 'openclCacheDir', 's3genModelSrc', 'referenceAudioSrc', 'mecabDictSrc', 'cangjieTsvSrc', ...LAVASR],
 };
 const SUPERTONIC_LANGUAGES = ['en', 'ko', 'ja', 'ar', 'bg', 'cs', 'da', 'de', 'el', 'es', 'et', 'fi', 'fr', 'hi', 'hr', 'hu', 'id', 'it', 'lt', 'lv', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'tr', 'uk', 'vi'];
@@ -44,8 +51,12 @@ const CHATTERBOX_LANGUAGES = ['en', 'es', 'fr', 'de', 'it', 'ja', 'pt', 'nl', 'p
 // Parler's free-text description and its voice-template fields: Parler only, and never together
 const PARLER_DESCRIPTION = ['description', 'voiceDescription'];
 const PARLER_TEMPLATE = ['voice', 'emotion', 'pitch', 'pace', 'expressivity', 'noise', 'reverb', 'quality'];
-const TTS_RATE = { supertonic: 44100, parler: 44100, chatterbox: 24000 };
-const MODEL_ENGINE = (name) => (/PARLER/.test(name) ? 'parler' : /CHATTERBOX/.test(name) ? 'chatterbox' : /SUPERTONIC/.test(name) ? 'supertonic' : null);
+const TTS_RATE = { supertonic: 44100, parler: 44100, chatterbox: 24000, audio8: 44100 };
+const MODEL_ENGINE = (name) => (/PARLER/.test(name) ? 'parler' : /CHATTERBOX/.test(name) ? 'chatterbox' : /SUPERTONIC/.test(name) ? 'supertonic' : /AUDIO8/.test(name) ? 'audio8' : null);
+// Parakeet's load schema (QVAC 0.27 schemas/transcription-config.ts, strict): Whisper's keys are refused
+const PARAKEET_KEYS = ['threads', 'useGpu', 'backend', 'sampleRate', 'channels', 'captionEnabled', 'timestampsEnabled', 'seed', 'streaming', 'streamingChunkMs', 'streamingHistoryMs',
+  'streamingEmitPartials', 'streamingEnergyVad', 'streamingEnergyVadThresholdDb', 'streamingEnergyVadWindowMs', 'streamingEnergyVadHangoverMs', 'streamingLeftContextMs', 'streamingRightLookaheadMs',
+  'language', 'prewarm', 'prewarmAudioSeconds', 'longFormWindowFrames', 'longFormContextFrames'];
 const srcName = (src) => (typeof src === 'string' ? src : src && src.name);
 
 let nextId = 1;
@@ -59,7 +70,8 @@ export async function loadModel(o) {
   if ('modelId' in o && !('modelSrc' in o)) {
     const m = models.get(o.modelId);
     calls.push({ fn: 'reloadConfig', modelId: o.modelId, modelType: o.modelType, modelConfig: { ...(o.modelConfig || {}) } });
-    need(m && m.type === 'whisper' && o.modelType === 'whisper', 'reloadConfig: only a loaded whisper model');
+    need(m && ((m.type === 'whisper' && o.modelType === 'whisper') || (m.type === 'parakeet' && o.modelType === 'parakeet')), 'reloadConfig: only a loaded whisper (or parakeet) model, with its own type');
+    need(!(m && m.type === 'parakeet') || Object.keys(o.modelConfig || {}).every((k) => k === 'language'), 'reloadConfig (parakeet): only its language route');
     need(!(m && m.streamActive), 'reloadConfig: the model still has an open recognition stream (QVAC fails it)');
     need(Object.keys(o.modelConfig || {}).every((k) => !['contextParams', 'vadModelSrc', 'audio_format'].includes(k)), 'reloadConfig: a key QVAC does not apply in place');
     if (process.env.FAKE_RELOAD_FAIL) throw new Error('fake: config reload not supported');
@@ -76,10 +88,16 @@ export async function loadModel(o) {
   const mc = o.modelConfig || {};
   calls.push({
     fn: 'loadModel', modelType: o.modelType, fallbackSrc: o.fallbackSrc, src: typeof o.modelSrc === 'string' ? o.modelSrc : o.modelSrc && o.modelSrc.name,
-    modelConfig: { ...mc, ...(mc.s3genModelSrc ? { s3genModelSrc: srcName(mc.s3genModelSrc) } : {}) },
+    modelConfig: { ...mc, ...(mc.s3genModelSrc ? { s3genModelSrc: srcName(mc.s3genModelSrc) } : {}), ...(mc.audio8CodecDecoderModelSrc ? { audio8CodecDecoderModelSrc: srcName(mc.audio8CodecDecoderModelSrc) } : {}) },
   });
   need(o.modelSrc, 'loadModel without modelSrc');
-  need(['whisper', 'llm', 'tts', 'embeddings'].includes(o.modelType), `unexpected modelType: ${o.modelType}`);
+  need(['whisper', 'parakeet', 'llm', 'tts', 'embeddings'].includes(o.modelType), `unexpected modelType: ${o.modelType}`);
+  if (o.modelType === 'parakeet') {
+    const unknown = Object.keys(o.modelConfig || {}).filter((k) => !PARAKEET_KEYS.includes(k));
+    need(!unknown.length, `parakeet: keys refused by the strict load schema: ${unknown.join(', ')}`);
+    need((o.modelConfig || {}).streaming === true, 'parakeet: streaming:true expected (transcribeStream needs it)');
+    need(['en', 'other'].includes((o.modelConfig || {}).language), `parakeet: TranscribePsy EU's route must be en or other ('auto' waits 20 s): ${(o.modelConfig || {}).language}`);
+  }
   if (o.modelType === 'embeddings') need(Object.keys(o.modelConfig || {}).every((k) => ['gpuLayers', 'device', 'batchSize', 'pooling', 'attention', 'embdNormalize'].includes(k)), 'embeddings: unknown modelConfig keys');
   const c = o.modelConfig || {};
   if (o.modelType === 'whisper') {
@@ -106,6 +124,7 @@ export async function loadModel(o) {
       const desc = PARLER_DESCRIPTION.filter((k) => c[k] !== undefined);
       need(!(desc.length && PARLER_TEMPLATE.some((k) => c[k] !== undefined)), 'tts (parler): description and the voice-template fields are mutually exclusive');
     }
+    if (eng === 'audio8') need(c.audio8CodecDecoderModelSrc, 'tts (audio8): audio8CodecDecoderModelSrc is required');
     if (eng === 'chatterbox') {
       need(c.s3genModelSrc, 'tts (chatterbox): s3genModelSrc is required');
       need(CHATTERBOX_LANGUAGES.includes(c.language || 'en'), `tts (chatterbox): unsupported language ${c.language}`);
@@ -211,6 +230,7 @@ export function endStreams(error) {
 export async function transcribeStream(o) {
   calls.push({ fn: 'transcribeStream', o: { ...o } });
   const m = models.get(o.modelId);
+  if (m && m.type === 'parakeet') return parakeetStream(o, m);
   need(m && m.type === 'whisper', 'transcribeStream on a model that is not whisper');
   need(o.emitVadEvents === true, 'transcribeStream: emitVadEvents expected');
   need(o.endOfTurnSilenceMs > 0, 'transcribeStream: endOfTurnSilenceMs expected');
@@ -251,6 +271,43 @@ export async function transcribeStream(o) {
     },
     end() { q.end(); },
     destroy() { q.end(); releaseOnce(); },
+    [Symbol.asyncIterator]() { return q[Symbol.asyncIterator](); },
+  };
+}
+
+/**
+ * A Parakeet stream, as TranscribePsy behaves (measured on 2026-12-14): plain-string pieces that cut through words,
+ * no VAD and no end of turn; the last piece only comes out when the stream ends; and a stream whose first half
+ * second is background noise invents "Thank you." (the adapter must not feed it noise before the speech).
+ */
+function parakeetStream(o, m) {
+  need(o.emitVadEvents === undefined && o.endOfTurnSilenceMs === undefined, 'transcribeStream (parakeet): emitVadEvents and endOfTurnSilenceMs are Whisper-only');
+  need(!m.streamActive, 'transcribeStream (parakeet): a second stream while one is open (one at a time per model)');
+  m.streamActive = true;
+  const q = new Queue();
+  let carry = Buffer.alloc(0);
+  let blocks = 0; let speech = 0; let noiseFirst = 0; let given = 0;
+  const BLOCK = 1600;                                    // 50 ms
+  const sentence = `Sentence ${(m.heard = (m.heard || 0) + 1)} heard by the fake parakeet.`;
+  q.onDrained = () => setTimeout(() => { m.streamActive = false; }, 80);
+  return {
+    write(buf) {
+      need(buf instanceof Uint8Array, 'write: Uint8Array expected');
+      carry = carry.length ? Buffer.concat([carry, buf]) : Buffer.from(buf);
+      while (carry.length >= BLOCK) {
+        const b = carry.subarray(0, BLOCK); carry = carry.subarray(BLOCK);
+        let s = 0; for (let i = 0; i < b.length; i += 2) { const v = b.readInt16LE(i) / 32768; s += v * v; }
+        const level = Math.sqrt(s / (b.length / 2));
+        blocks++;
+        if (blocks <= 10 && !speech && level > 0.0005 && level <= 0.03) noiseFirst++;
+        if (blocks === 10 && noiseFirst >= 10) q.push('Thank you.');
+        // every 500 ms of speech, 7 more characters of its sentence (cutting through words)
+        if (level > 0.03 && ++speech % 10 === 0 && given < sentence.length - 7) { q.push(sentence.slice(given, given + 7)); given += 7; }
+      }
+    },
+    // the last words only come out now
+    end() { if (given) q.push(sentence.slice(given)); q.end(); },
+    destroy() { q.end(); m.streamActive = false; },
     [Symbol.asyncIterator]() { return q[Symbol.asyncIterator](); },
   };
 }

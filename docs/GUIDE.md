@@ -167,7 +167,7 @@ This is the heart of the workshop. For each case: what happens, the settings tha
 | who it is, what it knows, how it behaves | **Persona**: name, the persona's text; **Knowledge**; **Interactions** | write the persona in the second person: "You are… You help… You never talk about…" |
 | its tone | Creativity (0 calm → 2 unpredictable), Short answers | when spoken, short answers are almost always better |
 | what it says first | Greeting, or a pattern "when the conversation starts" | empty = it waits to be spoken to (another design choice) |
-| its voice | **Voice & timing**: voice engine Supertonic (voices F1–F5, M1–M5, speed), Chatterbox or Zonos (a voice designed with sliders); with Gemini, 30 Gemini voices and a way of speaking | Gemini's way of speaking is an instruction given to the model ("slow and calm", "with a smile"). The model follows it more or less. |
+| its voice | **Voice & timing**: voice engine Supertonic (voices F1–F5, M1–M5, speed), Chatterbox, Audio8 (a voice of its own, needs a graphics card) or Zonos (a voice designed with sliders); with Gemini, 30 Gemini voices and a way of speaking | Gemini's way of speaking is an instruction given to the model ("slow and calm", "with a smile"). The model follows it more or less. |
 | its displayed mood | "Can show choices and a mood by itself", or a pattern that sets the mood → `Mood` output | 7 moods: neutral, happy, curious, focused, sorry, surprised, excited |
 
 The **example agents** (museum guide, station kiosk, chef, gardener) come with the studio. Pick one at the top; **Manage** duplicates, exports and imports agents (section 3.5).
@@ -459,7 +459,7 @@ tests/                      the automated tests (npm test), with Smart Turn's Py
 - **The decision model** compares meanings, not facts: two patterns with close examples compete, and an entry named in another language needs its other name in the table. The words matcher (simulated engine, or EmbeddingGemma not loaded) only matches close wordings. With Gemini Live, VIK's decision model does the patterns' actions and Gemini says the words in its own way.
 - **Not yet tried for real, among the borrowed features:** `onnxruntime-node` inside Electron 42, and the Smart Turn model inside the installers (only the Python check has run the real model); the real Chatterbox voice in QVAC (a fake SDK checks the calls against QVAC 0.21's docs); Smart Turn's accuracy on real speech, and its timing with QVAC's speech detector; what real Whisper writes for a short "mm-hm"; echo with speakers while the voice dips; how fast fillers get prepared, since QVAC makes one synthesis at a time; how real Gemini answers the reprompt instruction. Tests A12, B5, B6, D5, E6 to E8, F6 and I8 of the [human test protocol](HUMAN_TESTS.md) check them.
 - **Local voices:** Supertonic, the default, was archived by its makers in September 2026: it keeps working, but there will be no new voices. Chatterbox has no Japanese or Chinese here.
-- **QVAC changes fast:** four releases with breaking changes in six weeks (August to October 2026). The app is pinned to 0.21.0.
+- **QVAC changes fast:** four releases with breaking changes in six weeks (August to October 2026). The app is pinned to 0.27.0 since 3.8.8 (0.21.0 before). Its new choices, TranscribePsy EU (listening), Qwen3.5 2B (writing) and Audio8 (speaking), were tried for real on one Windows computer with a 4 GB graphics card, not on a Mac.
 - **Unsigned apps:** Windows and macOS warnings on first launch.
 
 ## 10. Data and privacy

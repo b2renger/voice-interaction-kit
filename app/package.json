@@ -20,10 +20,10 @@
     "make": "node scripts/sync-core.mjs && electron-forge make"
   },
   "dependencies": {
-    "@qvac/sdk": "0.21.0"
+    "@qvac/sdk": "0.27.0"
   },
   "overrides": {
-    "@qvac/inference": "0.21.0"
+    "@qvac/inference": "0.27.0"
   },
   "optionalDependencies": {
     "onnxruntime-node": "^1.22.0"

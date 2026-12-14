@@ -165,5 +165,47 @@ async function conversation({ prepare = null, decider = null } = {}) {
   check(peak(out) <= -0.9, 'leveler: a peak never goes past -1 dBFS', peak(out));
 }
 
+// — Parakeet (TranscribePsy): pieces cut through words, glued; its end of turn comes with all the text —
+{
+  const c = await conversation();
+  let asr = null;
+  const real = c.session.engine.openAsr;
+  c.session.engine.openAsr = (x, cb) => { asr = cb; return real(x, cb); };
+  c.say({ type: 'start', settings: {} });
+  await c.after(0, 'ready');
+  const k = c.sent.length;
+  asr.onVad(true);
+  asr.onText('Bon', true); asr.onText('jour, je voud', true);
+  asr.onVad(false);
+  asr.onText('rais la forê', true); asr.onText('t.', true);
+  const t0 = Date.now();
+  asr.onEndOfTurn(true);
+  const said = await c.after(k, 'user.text', 2000);
+  check(said && said.text === 'Bonjour, je voudrais la forêt.' && Date.now() - t0 < 1000,
+    'Parakeet: its pieces are joined as they come (no space added inside a word), and the turn ends at once (its text is all there)', { said, ms: Date.now() - t0 });
+  await c.after(k, 'bot.done', 5000);
+  const k2 = c.sent.length;
+  asr.onVad(true);
+  asr.onText('?', true);                      // the end of the previous turn, arriving late
+  asr.onText(' Allume', true);
+  asr.onVad(false);
+  asr.onEndOfTurn(true);
+  const said2 = await c.after(k2, 'user.text', 2000);
+  check(said2 && said2.text === 'Allume', 'Parakeet: a lone punctuation mark first in a turn is dropped, and the leading space too', said2);
+  await c.after(k2, 'bot.done', 5000);
+  const k4 = c.sent.length;
+  asr.onVad(true); asr.onText('Stop', true); asr.onVad(false);           // all its text came before the speech ended
+  const t4 = Date.now();
+  asr.onEndOfTurn(true);
+  const said4 = await c.after(k4, 'user.text', 4000);
+  check(said4 && said4.text === 'Stop' && Date.now() - t4 < 1000, 'Parakeet: its end of turn says the text is all there: no 2.5 s wait for a text still "pending"', { said4, ms: Date.now() - t4 });
+  await c.after(k4, 'bot.done', 5000);
+  const k3 = c.sent.length;
+  asr.onVad(true); asr.onText('Hello', false); asr.onVad(false); asr.onText('there', false); asr.onEndOfTurn();
+  const said3 = await c.after(k3, 'user.text', 4000);
+  check(said3 && said3.text === 'Hello there', 'Whisper: its segments are still joined with a space', said3);
+  c.session.close('test');
+}
+
 check(!unhandled.length, 'no unhandled rejection in any of these', unhandled);
 process.exitCode = summary() ? 1 : 0;

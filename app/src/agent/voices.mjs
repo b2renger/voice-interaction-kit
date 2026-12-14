@@ -12,7 +12,7 @@ import { slug } from './interactions.mjs';
 export const VOICE_KEYS = ['localVoiceEngine', 'localVoice', 'localSpeed', 'zonosVoice', 'voiceDesign', 'referenceAudio'];
 /** Chatterbox's recording of a voice to clone: a WAV in the agent's voices/ folder (agents.mjs VOICE_AUDIO). */
 const REFERENCE = /^voices\/[a-z0-9][a-z0-9-]{0,63}\.wav$/;
-const ENGINES = ['supertonic', 'chatterbox', 'zonos'];   // a voice saved with Parler (removed) becomes a Supertonic one
+const ENGINES = ['supertonic', 'chatterbox', 'audio8', 'zonos'];   // a voice saved with Parler (removed) becomes a Supertonic one
 const MAX_VOICES = 40;
 
 function settings(raw) {

@@ -2,10 +2,10 @@
 //   node scripts/check-package.mjs              every packaged app under out/ (after npm run package / make)
 //   node scripts/check-package.mjs <app dir>    one packaged app: …/resources/app, or …/VIK.app/Contents/Resources/app
 //
-// 1. QVAC's native addons (qvac/addons.manifest.json) can be found from @qvac/inference and @qvac/sdk, the way
-//    Node resolves them. Electron Packager drops what is only a peer dependency: with @qvac/inference 0.21.1 and
-//    @qvac/sdk 0.21.0, llama.cpp ended up nested under the SDK, out of @qvac/inference's reach, and the QVAC
-//    worker could not start ("models do not download"). package.json pins @qvac/inference for that reason.
+// 1. QVAC's worker (since QVAC 0.27: qvac/worker/, bundled by its Forge plugin with the native addons it loads, while
+//    the addon packages are left out of node_modules) is there, made by the SDK the app runs, with the addons VIK
+//    uses (speech recognition, llama.cpp completion and embeddings, voices) for this platform, and bare-sidecar,
+//    which starts it. (With QVAC 0.21, a missing addon left the worker unable to start: "models do not download".)
 // 2. The Guide's pages (public/guide/pages.json and each page) are there.
 // 3. Zonos's in-browser engine (zonos-engine/, built by scripts/build-zonos-engine.mjs) is there.
 // 4. The speaker model (Settings → People) and its runtime, onnxruntime-node (an optional dependency) are there.
@@ -44,24 +44,22 @@ function resolveFrom(fromDir, name, root) {
 
 function check(appDir) {
   const problems = [];
-  const manifestFile = join(appDir, 'qvac', 'addons.manifest.json');
+  const worker = join(appDir, 'qvac', 'worker');
   let addons = [];
-  if (!existsSync(manifestFile)) problems.push('qvac/addons.manifest.json is missing (the QVAC Forge plugin did not run?)');
-  else {
-    const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
-    const list = Array.isArray(manifest) ? manifest : manifest.addons || [];
-    addons = list.map((a) => (typeof a === 'string' ? a : a.name)).filter((n) => typeof n === 'string' && n.startsWith('@qvac/'));
-    if (!addons.length) problems.push('qvac/addons.manifest.json lists no @qvac addon');
-  }
-  // the SDK at the top, @qvac/inference wherever npm put it (the top, or inside the SDK)
+  for (const f of ['index.js', 'index.bundle', 'package.json']) if (!existsSync(join(worker, f))) problems.push(`qvac/worker/${f} is missing (the QVAC Forge plugin did not run?)`);
   const sdk = resolveFrom(appDir, '@qvac/sdk', appDir);
-  const inference = sdk && resolveFrom(sdk, '@qvac/inference', appDir);
   if (!sdk) problems.push('@qvac/sdk is missing');
-  else if (!inference) problems.push('@qvac/inference cannot be found from @qvac/sdk');
-  for (const [from, dir] of [['@qvac/inference', inference], ['@qvac/sdk', sdk]]) {
-    if (!dir) continue;
-    for (const addon of addons) if (!resolveFrom(dir, addon, appDir)) problems.push(`${addon} cannot be found from ${from}`);
+  if (sdk && existsSync(join(worker, 'package.json'))) {
+    const made = JSON.parse(readFileSync(join(worker, 'package.json'), 'utf8')).qvacSdkVersion;
+    const runs = JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8')).version;
+    if (made !== runs) problems.push(`qvac/worker was bundled by @qvac/sdk ${made}, the app runs ${runs}`);
   }
+  const found = [];
+  const walk = (d) => { for (const e of existsSync(d) ? readdirSync(d, { withFileTypes: true }) : []) { if (e.isDirectory()) walk(join(d, e.name)); else if (/^qvac__.*\.bare$/.test(e.name)) found.push(e.name); } };
+  walk(join(worker, 'index.bundle.d'));
+  addons = found;
+  for (const a of ['asr-ggml', 'llm-llamacpp', 'embed-llamacpp', 'tts-ggml']) if (!found.some((f) => f.startsWith(`qvac__${a}`))) problems.push(`QVAC's ${a} addon is not in qvac/worker (speech recognition, the language model, the decision model or the voices would not load)`);
+  if (!resolveFrom(worker, 'bare-sidecar', appDir)) problems.push('bare-sidecar (which starts QVAC\'s worker) cannot be found from qvac/worker');
   for (const f of ['engine.js', 'worker.js', 'codec-worker.js']) if (!existsSync(join(appDir, 'zonos-engine', f))) problems.push(`zonos-engine/${f} is missing (the voice engine "Zonos": npm run zonos:engine before packaging)`);
   if (!existsSync(join(appDir, 'models', 'campplus-voxceleb.onnx'))) problems.push('models/campplus-voxceleb.onnx is missing (recognizing people)');
   if (!resolveFrom(appDir, 'onnxruntime-node', appDir)) problems.push('onnxruntime-node is missing (recognizing people, Smart Turn)');
@@ -79,6 +77,6 @@ for (const d of dirs) {
   if (problems.length) {
     failed = true;
     console.error(`✖ ${d}\n${problems.map((p) => `  - ${p}`).join('\n')}`);
-  } else console.log(`✔ ${d}: ${addons.length} QVAC addons found from @qvac/inference and @qvac/sdk; the Guide is complete`);
+  } else console.log(`✔ ${d}: QVAC's worker with ${addons.length} QVAC addons; the Guide is complete`);
 }
 process.exit(failed ? 1 : 0);

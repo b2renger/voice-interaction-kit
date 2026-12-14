@@ -32,7 +32,7 @@ const ASR_KEYS = ['language', 'endSilenceMs', 'startSensitivity', 'endSensitivit
 const ASR_RESTARTS = 3;           // a recognition stream that stops reopens, at most this many times a minute
 const LLM_KEYS = ['localLlm', 'llm'];        // a change loads (or frees) the local language model
 // (Parler, removed in 3.8.0: an agent still set to it speaks with Supertonic)
-const VOICE_ENGINES = ['supertonic', 'chatterbox', 'zonos'];
+const VOICE_ENGINES = ['supertonic', 'chatterbox', 'audio8', 'zonos'];
 const voiceEngine = (s) => (VOICE_ENGINES.includes(s.localVoiceEngine) ? s.localVoiceEngine : 'supertonic');
 /** What the voice engine needs to speak, from the settings (a conversation's, or a voice tried in the studio). */
 export function voiceParamsOf(s) {
@@ -46,6 +46,7 @@ export function voiceParamsOf(s) {
 const TTS_KEYS = {
   supertonic: ['localVoiceEngine', 'language', 'localVoice', 'localSpeed'],
   chatterbox: ['localVoiceEngine', 'language', 'localSpeed', 'referenceAudio'],
+  audio8: ['localVoiceEngine'],         // its own voice; the language comes from the text
   zonos: ['localVoiceEngine'],          // its voice and design go with each sentence; the switch checks its server
 };
 const TEXT_GRACE_MS = 2500;   // if the end of turn arrives before the text, wait for it up to this long
@@ -290,8 +291,8 @@ export class Session {
       { endSilenceMs: this.s.endSilenceMs, startSensitivity: this.s.startSensitivity, endSensitivity: this.s.endSensitivity },
       {
         onVad: (speaking) => this.onVad(speaking),
-        onText: (text) => this.onText(text),
-        onEndOfTurn: () => this.onEndOfTurn(),
+        onText: (text, glued) => this.onText(text, glued),
+        onEndOfTurn: (textDone) => this.onEndOfTurn(textDone),
         onError: (e) => this.asrStopped(e),
       },
     );
@@ -469,11 +470,16 @@ export class Session {
     return out;
   }
 
-  onText(text) {
-    const t = String(text || '').replace(/\s+/g, ' ').trim();
-    if (!t) return;
-    this.userText = this.userText ? `${this.userText} ${t}` : t;
-    this.segPending = Math.max(0, this.segPending - 1);
+  /**
+   * Text heard. Whisper gives whole segments (joined with a space). Parakeet gives pieces that cut through words and
+   * carry their own spaces (glued), and its end of turn comes with all of them: a lone punctuation mark arriving
+   * first in a turn is the end of the previous one, dropped.
+   */
+  onText(text, glued = false) {
+    const t = glued ? String(text || '').replace(/\s+/g, ' ') : String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t.trim() || (glued && !this.userText && !/[\p{L}\p{N}]/u.test(t))) return;
+    this.userText = glued ? `${this.userText}${t}`.trimStart() : this.userText ? `${this.userText} ${t}` : t;
+    this.segPending = glued ? 0 : Math.max(0, this.segPending - 1);
     this.marks.textAt = Date.now();
     if (this.duck) {                                  // said over the lowered agent: nothing shown until we know what it is
       if (this.segPending === 0 && !this.vadSpeaking) this.classifyDuck();
@@ -483,11 +489,12 @@ export class Session {
     if (this.eotTimer && this.segPending === 0) { clearTimeout(this.eotTimer); this.eotTimer = 0; this.finishUserTurn(); }
   }
 
-  /** The engine's end of turn (silence of endSilenceMs). */
-  onEndOfTurn() {
+  /** The engine's end of turn (silence of endSilenceMs). textDone: all its text has come already (Parakeet). */
+  onEndOfTurn(textDone = false) {
     if (this.smartEnded) { this.smartEnded = false; return; }    // Smart Turn already ended this turn
     if (this.skipEot) { this.skipEot = false; return; }          // the end of a backchannel or of a "stop"
     if (this.duck) { this.duck.eotSeen = true; return; }        // decided once the text is classified
+    if (textDone) this.segPending = 0;
     this.endOfTurn();
   }
 
