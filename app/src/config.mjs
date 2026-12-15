@@ -22,6 +22,8 @@ export function loadConfig(file) {
           { src: 'WHISPER_LARGE_V3_TURBO', label: 'Whisper large v3 turbo — the most accurate, slow without a graphics card' },
           // Parakeet, not Whisper (engines/qvac.mjs, openParakeet): 25 European languages, needs a graphics card or a Mac
           { src: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0', label: 'TranscribePsy EU (experimental) — 25 European languages, good in French, needs a graphics card' },
+          // Vosk (engines/vosk.mjs): not QVAC's; French only (another language: src listens)
+          { src: 'VOSK_SMALL_FR', label: 'Vosk (French) — light and fast without a graphics card, less accurate on real voices' },
         ],
       },
       llm: {
@@ -30,8 +32,10 @@ export function loadConfig(file) {
           { src: 'QWEN3_600M_INST_Q4', label: 'Qwen3 0.6B — the fastest, simple replies' },
           { src: 'LLAMA_3_2_1B_INST_Q4_0', label: 'Llama 3.2 1B — fast, best in English' },
           { src: 'QWEN3_1_7B_INST_Q4', label: 'Qwen3 1.7B — balanced' },
-          { src: 'QWEN3_5_2B_MTP_Q4_K_M', label: 'Qwen3.5 2B — newer, fluent, longer replies' },
+          { src: 'QWEN3_5_2B_MTP_Q4_K_M', label: 'Qwen3.5 2B — fluent, but invents details more often' },
           { src: 'QWEN3_4B_Q4_K_M', label: 'Qwen3 4B — smarter, slower: a graphics card helps' },
+          // measured on 2026-12-15 (a French agent, 6 questions on its knowledge): every fact right, nothing invented
+          { src: 'QWEN3_5_4B_MTP_Q4_K_M', label: 'Qwen3.5 4B — follows the knowledge best, needs a graphics card' },
           { src: 'QWEN3_8B_INST_Q4_K_M', label: 'Qwen3 8B — the smartest here, needs a strong graphics card' },
         ],
       },

@@ -30,6 +30,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AsyncQueue, clamp, num } from '../util.mjs';
 import { modelMatcher } from '../agent/matcher.mjs';
+import { voskFiles, loadVoskModel, VOSK_MODELS } from './vosk.mjs';
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // QVAC's download folder: <home>/.qvac/models. Its worker takes that home from SNAP_USER_COMMON when it is set,
@@ -230,13 +231,17 @@ export async function createQvacEngine(config, log) {
    * config's own. A persona file (shared between students) can thus only pick a model the config offers.
    */
   const pick = (wanted, m) => (wanted && (m.choices || []).some((c) => c && c.src === wanted) ? String(wanted) : String(m.src));
-  /** Parakeet (TranscribePsy…) or Whisper, from the catalogue: they listen differently (openAsr). */
-  const asrKindOf = (src) => (cat(src) && cat(src).addon === 'parakeet' ? 'parakeet' : 'whisper');
+  /** Parakeet (TranscribePsy…), Vosk (not QVAC's: engines/vosk.mjs) or Whisper: they listen differently (openAsr). */
+  const asrKindOf = (src) => (/^VOSK_/.test(String(src)) ? 'vosk' : cat(src) && cat(src).addon === 'parakeet' ? 'parakeet' : 'whisper');
+  const vosk = () => voskFiles(modelsDir());
+  /** The language Vosk listens in, for this conversation's language ('' : it has no model for it). */
+  const voskLang = (language) => { const l = String(language || '').slice(0, 2); return VOSK_MODELS[l] ? l : ''; };
   /** What the window offers: the config's model first if "choices" lacks it, then each choice. */
   function offer(m) {
     const list = (m.choices || []).filter((c) => c && c.src);
     if (!list.some((c) => c.src === String(m.src))) list.unshift({ src: String(m.src), label: String(m.src) });
     return list.map((c) => {
+      if (asrKindOf(c.src) === 'vosk') return { src: c.src, label: String(c.label || c.src), default: c.src === String(m.src), size: vosk().size('fr'), here: vosk().present('fr'), p2pOnly: false };
       const e = cat(c.src) && cat(c.src).src ? cat(c.src) : null;
       // here: null for a path or a URL from config.json (not in the catalogue: unknown)
       return { src: c.src, label: String(c.label || c.src), default: c.src === String(m.src), size: e ? e.expectedSize || 0 : 0, here: e ? !!cachedFile(e) : null, p2pOnly: e ? p2pOnly(e) : false };
@@ -319,8 +324,14 @@ export async function createQvacEngine(config, log) {
       ['decision model', (M.decide || {}).src],
     ];
     const seen = new Set();
-    return wanted.filter(([, n]) => cat(n) && cat(n).src && !seen.has(n) && seen.add(n))
+    const list = wanted.filter(([, n]) => cat(n) && cat(n).src && !seen.has(n) && seen.add(n))
       .map(([stage, name]) => ({ stage, name, size: cat(name).expectedSize || 0, p2pOnly: p2pOnly(cat(name)), mirror: mirrorUrl(cat(name)), file: cachedFile(cat(name)) }));
+    // Vosk, when it listens: its library and its model (HTTPS, from Alpha Cephei)
+    if (st.asrKind === 'vosk' && st.asr) {
+      const f = vosk();
+      list.unshift({ stage: 'speech recognition (Vosk)', name: st.asrSrc, size: f.size(st.asr.lang), p2pOnly: false, mirror: null, file: f.present(st.asr.lang) ? f.modelPath(st.asr.lang) : null, vosk: st.asr.lang });
+    }
+    return list;
   }
 
   /**
@@ -334,6 +345,10 @@ export async function createQvacEngine(config, log) {
     const failed = [];
     for (const [i, m] of todo.entries()) {
       const stage = `${i + 1}/${todo.length} ${m.stage}`;
+      if (m.vosk) {
+        try { await vosk().install(m.vosk, downloadFromMirror, (p) => onProgress({ stage, ...p })); log(`▸ ${m.stage}: downloaded`); } catch (e) { log(`✖ ${m.stage}: ${e.message}`); failed.push(m); }
+        continue;
+      }
       const c = cat(m.name);
       if (m.mirror) {
         onProgress({ stage, progress: 0 });
@@ -432,66 +447,63 @@ export async function createQvacEngine(config, log) {
     try { await sdk.unloadModel({ modelId: id, autoClose: false }); } catch (e) { log(`(unloading: ${e.message})`); }
   }
 
+  /** The speech recognition loaded, freed: a QVAC model, or Vosk's (not QVAC's). */
+  async function freeAsr() {
+    if (st.asrKind === 'vosk' && st.asr) { try { st.asr.free(); } catch (e) { log(`(freeing Vosk: ${e.message})`); } } else await unload(st.asr);
+    st.asr = null; st.asrKey = ''; st.asrBase = '';
+  }
+  /** Vosk listening in `lang`: downloaded the first time (library + model, ~57 MB over HTTPS), then loaded from disk. */
+  async function prepareVosk(asrSrc, lang, onProgress) {
+    const key = JSON.stringify([asrSrc, lang]);
+    if (key === st.asrKey) return;
+    await asrReleased();                               // the current stream or turn ends first
+    await freeAsr();
+    const f = vosk();
+    const t0 = Date.now();
+    const stage = 'speech recognition';
+    if (!f.present(lang)) {
+      log(`▸ ${stage}: downloading Vosk (${(f.size(lang) / 1e6).toFixed(0)} MB) into ${modelsDir()}`);
+      await f.install(lang, downloadFromMirror, (p) => onProgress && onProgress({ stage, ...p }));
+    }
+    try {
+      st.asr = await loadVoskModel(f, lang);
+    } catch (e) {
+      throw new Error(`Speech recognition (Vosk) could not load: ${e.message} Choose another speech recognition.`);
+    }
+    if (onProgress) onProgress({ stage, progress: 100 });
+    log(`▸ ${stage}: ready (Vosk ${lang}, ${((Date.now() - t0) / 1000).toFixed(1)} s, from this computer, ${f.modelPath(lang)})`);
+    st.asrKey = key; st.asrBase = key; st.asrSrc = asrSrc; st.asrKind = 'vosk';
+  }
+
   /**
-   * Listening with Parakeet (TranscribePsy). QVAC tells no end of turn for it, and (measured on 2026-12-14) a stream
-   * that starts on background noise invents words ("Thank you.") and can lose the sentence after them, and its last
-   * words only come out when the stream ends. So VIK listens itself: a level detector (createLevelDetector) opens a
-   * stream when speech starts, with the 300 ms before it; endSilenceMs of silence ends that stream, its last words
-   * come out (~60 ms), and only then is the end of the turn told, its text complete. A turn that gave no text (a
-   * cough, a door) ends without a word. The pieces of text cut through words and carry their own spaces: they are
-   * passed glued (session.mjs onText).
+   * Listening by turns, for the models QVAC tells no end of turn for (Parakeet) or that are not QVAC's (Vosk). A level
+   * detector (createLevelDetector) starts a turn when speech starts, with the 300 ms before it; endSilenceMs of silence
+   * ends it: the model gives its last words, and only then is the end of the turn told, its text complete. A turn that
+   * gave no text (a cough, a door) ends without a word.
+   * newTurn(ctx) → {write(pcm Buffer), end(): Promise<boolean: something was heard>}; ctx = {cb, closed()}: the turn
+   * passes its text (cb.onText) and its errors (cb.onError) itself.
    */
-  function openParakeet(opts, cb) {
+  function listenByTurns(opts, cb, newTurn) {
     const RATE = 16000;
     const PRE = Math.round(RATE * 0.3);
     const endSilence = Math.round((RATE * clamp(num(opts.endSilenceMs, 800), 200, 5000)) / 1000);
     const segmentSilence = (opts.endSensitivity === 'low' ? 500 : 300) * (RATE / 1000);   // already silent at 'end'
     const detector = createLevelDetector(opts);
     let closed = false;
+    const ctx = { cb, closed: () => closed };
     let pre = [];                                      // the audio before the speech (Int16Array pieces, PRE samples)
     let turn = null;
     let quiet = -1;                                    // samples of silence since the speech ended (-1: none counted)
-    let chain = asrReleased();                         // one stream at a time: the next opens once this one is released
+    let pending = Promise.resolve();                   // every turn still to end (a model is never freed under one)
     const bufOf = (p) => Buffer.from(p.buffer, p.byteOffset, p.byteLength);
-
-    function newTurn() {
-      let session = null;
-      let ended = false;
-      let heard = false;
-      const queued = [];
-      const ready = chain.then(async () => {
-        if (closed && !queued.length) return;
-        session = await sdk.transcribeStream({ modelId: st.asr });
-        for (const b of queued.splice(0)) session.write(b);
-        if (ended) session.end();
-      });
-      const done = ready.then(async () => {
-        if (!session) return;
-        for await (const ev of session) {
-          // Parakeet's pieces come as plain strings (Whisper's as {type: 'text'})
-          const text = typeof ev === 'string' ? ev : ev && ev.type === 'text' ? String(ev.text || '') : '';
-          if (!text.trim()) continue;
-          heard = true;
-          if (!closed) cb.onText(text, true);
-        }
-      }).finally(() => { st.asrDrainedAt = Date.now(); });
-      // QVAC releases a stream a little after it has drained (ASR_RELEASE_MS): the next one waits that long
-      chain = done.catch(() => {}).then(() => new Promise((r) => setTimeout(r, ASR_RELEASE_MS)));
-      done.catch((e) => { if (!closed) cb.onError(e); });
-      return {
-        write(b) { if (session) session.write(b); else queued.push(b); },
-        end() { if (!ended) { ended = true; if (session) session.end(); } return done; },
-        get heard() { return heard; },
-      };
-    }
+    const ending = (t) => { const done = t.end(); pending = Promise.all([pending, done.catch(() => {})]); return done; };
     function finishTurn() {
       const t = turn;
       turn = null; quiet = -1;
-      const done = t.end();
-      st.asrClosing = chain;                          // every stream still to end (and be released)
-      done.then(() => { if (!closed && t.heard) cb.onEndOfTurn(true); }, () => {});
+      const done = ending(t);
+      st.asrClosing = pending;
+      done.then((heard) => { if (!closed && heard) cb.onEndOfTurn(true); }, () => {});
     }
-
     return {
       write(buf) {
         if (closed) return;
@@ -500,7 +512,7 @@ export async function createQvacEngine(config, log) {
         for (const ev of detector.push(pcm)) {
           if (ev === 'start') {
             quiet = -1;
-            if (!turn) { turn = newTurn(); for (const p of pre) turn.write(bufOf(p)); pre = []; }
+            if (!turn) { turn = newTurn(ctx); for (const p of pre) turn.write(bufOf(p)); pre = []; }
             cb.onVad(true);
           } else {
             quiet = segmentSilence;
@@ -521,12 +533,75 @@ export async function createQvacEngine(config, log) {
         closed = true;
         const t = turn;
         turn = null;
-        if (t) t.end();
-        // every stream still to end, even one still waiting to open (a model is never unloaded under it); one that
-        // does not end within 3 s is left behind
-        st.asrClosing = Promise.race([chain, new Promise((r) => setTimeout(r, 3000))]);
+        if (t) ending(t);
+        // every turn still to end, even one whose stream is still to open; one that does not end within 3 s is left behind
+        st.asrClosing = Promise.race([pending, new Promise((r) => setTimeout(r, 3000))]);
       },
     };
+  }
+
+  /**
+   * Parakeet (TranscribePsy), measured on 2026-12-14: a stream that starts on background noise invents words ("Thank
+   * you.") and can lose the sentence after them, and its last words only come out when the stream ends. So one stream
+   * per turn (listenByTurns), ended at the end of the turn (~60 ms). Its pieces of text cut through words and carry
+   * their own spaces: they are passed glued (session.mjs onText).
+   */
+  function openParakeet(opts, cb) {
+    let chain = asrReleased();                         // one stream at a time: the next opens once this one is released
+    return listenByTurns(opts, cb, (ctx) => {
+      let session = null;
+      let ended = false;
+      let heard = false;
+      const queued = [];
+      const ready = chain.then(async () => {
+        if (ctx.closed() && !queued.length) return;
+        session = await sdk.transcribeStream({ modelId: st.asr });
+        for (const b of queued.splice(0)) session.write(b);
+        if (ended) session.end();
+      });
+      const done = ready.then(async () => {
+        if (!session) return;
+        for await (const ev of session) {
+          // Parakeet's pieces come as plain strings (Whisper's as {type: 'text'})
+          const text = typeof ev === 'string' ? ev : ev && ev.type === 'text' ? String(ev.text || '') : '';
+          if (!text.trim()) continue;
+          heard = true;
+          if (!ctx.closed()) ctx.cb.onText(text, true);
+        }
+      }).finally(() => { st.asrDrainedAt = Date.now(); });
+      // QVAC releases a stream a little after it has drained (ASR_RELEASE_MS): the next one waits that long
+      chain = done.catch(() => {}).then(() => new Promise((r) => setTimeout(r, ASR_RELEASE_MS)));
+      done.catch((e) => { if (!ctx.closed()) ctx.cb.onError(e); });
+      const after = chain;
+      return {
+        write(b) { if (session) session.write(b); else queued.push(b); },
+        end() { if (!ended) { ended = true; if (session) session.end(); } return after.then(() => heard); },
+      };
+    });
+  }
+
+  /** Vosk (engines/vosk.mjs): a recognizer per turn (listenByTurns); its final text at the end of the turn. */
+  function openVosk(opts, cb) {
+    const model = st.asr;
+    return listenByTurns(opts, cb, (ctx) => {
+      const r = model.recognizer();
+      let heard = false;
+      let chain = Promise.resolve();
+      let done = null;
+      const said = (t) => { if (t) { heard = true; if (!ctx.closed()) ctx.cb.onText(t); } };
+      return {
+        write(b) { if (!done) chain = chain.then(() => r.accept(b)).then(said); },
+        end() {
+          if (!done) {
+            done = chain.then(() => said(r.final()))
+              .catch((e) => { if (!ctx.closed()) ctx.cb.onError(e); })
+              .finally(() => r.free())
+              .then(() => heard);
+          }
+          return done;
+        },
+      };
+    });
   }
 
   return {
@@ -553,82 +628,90 @@ export async function createQvacEngine(config, log) {
       if (!voiceOnly) {
         // — speech recognition: Whisper (QVAC's Silero detector cuts the speech), or Parakeet (openParakeet) —
         const endSilence = clamp(num(s.endSilenceMs, 800), 200, 5000);
-        const asrSrc = pick(s.localAsr, M.asr);
-        const kind = asrKindOf(asrSrc);
+        let asrSrc = pick(s.localAsr, M.asr);
+        let kind = asrKindOf(asrSrc);
         const language = s.language || M.asr.language || 'en';
-        const gpu = M.asr.useGpu !== false;
-        let asrConfig; let inPlace; let onCpu;
-        if (kind === 'parakeet') {
-          // Measured on 2026-12-14 (TranscribePsy EU, RTX 3050 Ti): with 500 ms windows and 1 s of look-ahead the last
-          // words come 0.6–1.2 s after the speech (2.2–2.8 s with the model's 2 s); 500 ms of look-ahead lost a short
-          // sentence. Its route: the English trunk, or the other languages' adapters ('auto' waits for 20 s of audio).
-          asrConfig = {
-            streaming: true, streamingChunkMs: 500, streamingRightLookaheadMs: 1000, streamingEmitPartials: false,
-            language: /^en\b/.test(language) ? 'en' : 'other', threads: M.asr.threads || 4, prewarm: true, useGpu: gpu,
-          };
-          inPlace = { language: asrConfig.language };
-          onCpu = { ...asrConfig, useGpu: false };
-        } else {
-          asrConfig = {
-            vadModelSrc: vadSource(),
-            audio_format: 's16le',
-            language,
-            strategy: 'greedy',
-            n_threads: M.asr.threads || 4,
-            no_timestamps: true,
-            suppress_blank: true,
-            suppress_nst: true,
-            temperature: 0,
-            vad_params: {
-              threshold: s.startSensitivity === 'low' ? 0.6 : 0.45,
-              min_speech_duration_ms: 250,
-              // a sentence is transcribed after this silence; it stays shorter than the end of turn
-              min_silence_duration_ms: Math.min(s.endSensitivity === 'low' ? 500 : 300, Math.max(150, endSilence - 150)),
-              max_speech_duration_s: 30,
-              speech_pad_ms: 100,
-            },
-            contextParams: { use_gpu: gpu },
-          };
-          inPlace = { language: asrConfig.language, vad_params: asrConfig.vad_params };
-          onCpu = { ...asrConfig, contextParams: { use_gpu: false } };
+        // Vosk only has the languages of VOSK_MODELS (French): another one is heard by the config's model (Whisper)
+        if (kind === 'vosk' && !voskLang(language)) {
+          if (st.voskWarned !== language) log(`(Vosk only listens in ${Object.keys(VOSK_MODELS).join(', ')} here: the conversation is in ${language}, so ${M.asr.src} listens)`);
+          st.voskWarned = language;
+          asrSrc = String(M.asr.src); kind = asrKindOf(asrSrc);
         }
-        const asrKey = JSON.stringify([asrSrc, asrConfig]);
-        // The language and the detection (vad_params) change in place: QVAC applies them to the loaded model
-        // (asr-ggml reload(): no new whisper context). Another agent, its sensitivities, the conversation's language
-        // then cost no reload. Only another model, the graphics card or the VAD model need a load.
-        const { language: _language, vad_params: _vad, ...fixed } = asrConfig;
-        const asrBase = JSON.stringify([asrSrc, fixed]);
-        if (asrKey !== st.asrKey) {
-          await asrReleased();                             // the current stream must be released before changing the model
-          let tuned = false;
-          if (st.asr && asrBase === st.asrBase) {
-            try {
-              await sdk.loadModel({ modelId: st.asr, modelType: kind, modelConfig: inPlace });
-              tuned = true;
-              log(`▸ speech recognition: now ${language}, without reloading`);
-            } catch (e) {
-              log(`(speech recognition could not change in place, ${e.message}: it reloads)`);
-            }
+        if (kind === 'vosk') await prepareVosk(asrSrc, voskLang(language), onProgress);
+        else {
+          const gpu = M.asr.useGpu !== false;
+          let asrConfig; let inPlace; let onCpu;
+          if (kind === 'parakeet') {
+            // Measured on 2026-12-14 (TranscribePsy EU, RTX 3050 Ti): with 500 ms windows and 1 s of look-ahead the last
+            // words come 0.6–1.2 s after the speech (2.2–2.8 s with the model's 2 s); 500 ms of look-ahead lost a short
+            // sentence. Its route: the English trunk, or the other languages' adapters ('auto' waits for 20 s of audio).
+            asrConfig = {
+              streaming: true, streamingChunkMs: 500, streamingRightLookaheadMs: 1000, streamingEmitPartials: false,
+              language: /^en\b/.test(language) ? 'en' : 'other', threads: M.asr.threads || 4, prewarm: true, useGpu: gpu,
+            };
+            inPlace = { language: asrConfig.language };
+            onCpu = { ...asrConfig, useGpu: false };
+          } else {
+            asrConfig = {
+              vadModelSrc: vadSource(),
+              audio_format: 's16le',
+              language,
+              strategy: 'greedy',
+              n_threads: M.asr.threads || 4,
+              no_timestamps: true,
+              suppress_blank: true,
+              suppress_nst: true,
+              temperature: 0,
+              vad_params: {
+                threshold: s.startSensitivity === 'low' ? 0.6 : 0.45,
+                min_speech_duration_ms: 250,
+                // a sentence is transcribed after this silence; it stays shorter than the end of turn
+                min_silence_duration_ms: Math.min(s.endSensitivity === 'low' ? 500 : 300, Math.max(150, endSilence - 150)),
+                max_speech_duration_s: 30,
+                speech_pad_ms: 100,
+              },
+              contextParams: { use_gpu: gpu },
+            };
+            inPlace = { language: asrConfig.language, vad_params: asrConfig.vad_params };
+            onCpu = { ...asrConfig, contextParams: { use_gpu: false } };
           }
-          if (!tuned) {
-            await unload(st.asr);
-            st.asr = null; st.asrKey = ''; st.asrBase = '';  // if the load fails, the next prepare loads again
-            try {
-              st.asr = await load('speech recognition', source(asrSrc, kind), asrConfig, onProgress);
-            } catch (e) {
-              // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
-              // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
-              if (!gpu) throw new Error(`Speech recognition (${asrSrc}) could not load: ${e.message}`);
-              log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
+          const asrKey = JSON.stringify([asrSrc, asrConfig]);
+          // The language and the detection (vad_params) change in place: QVAC applies them to the loaded model
+          // (asr-ggml reload(): no new whisper context). Another agent, its sensitivities, the conversation's language
+          // then cost no reload. Only another model, the graphics card or the VAD model need a load.
+          const { language: _language, vad_params: _vad, ...fixed } = asrConfig;
+          const asrBase = JSON.stringify([asrSrc, fixed]);
+          if (asrKey !== st.asrKey) {
+            await asrReleased();                             // the current stream must be released before changing the model
+            let tuned = false;
+            if (st.asr && asrBase === st.asrBase) {
               try {
-                st.asr = await load('speech recognition', source(asrSrc, kind), onCpu, onProgress);
-              } catch (e2) {
-                throw new Error(`Speech recognition (${asrSrc}) could not load, neither on the graphics card (${e.message}) nor on the processor (${e2.message}). Click Start to try again.`);
+                await sdk.loadModel({ modelId: st.asr, modelType: kind, modelConfig: inPlace });
+                tuned = true;
+                log(`▸ speech recognition: now ${language}, without reloading`);
+              } catch (e) {
+                log(`(speech recognition could not change in place, ${e.message}: it reloads)`);
               }
             }
-            st.asrBase = asrBase;
+            if (!tuned) {
+              await freeAsr();                                 // if the load fails, the next prepare loads again
+              try {
+                st.asr = await load('speech recognition', source(asrSrc, kind), asrConfig, onProgress);
+              } catch (e) {
+                // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
+                // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
+                if (!gpu) throw new Error(`Speech recognition (${asrSrc}) could not load: ${e.message}`);
+                log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
+                try {
+                  st.asr = await load('speech recognition', source(asrSrc, kind), onCpu, onProgress);
+                } catch (e2) {
+                  throw new Error(`Speech recognition (${asrSrc}) could not load, neither on the graphics card (${e.message}) nor on the processor (${e2.message}). Click Start to try again.`);
+                }
+              }
+              st.asrBase = asrBase;
+            }
+            st.asrKey = asrKey; st.asrSrc = asrSrc; st.asrKind = kind;
           }
-          st.asrKey = asrKey; st.asrSrc = asrSrc; st.asrKind = kind;
         }
         // — the language model: none while a farm or a service answers (llm), so its memory is free —
         if (s.llm === 'farm' || s.llm === 'service') {
@@ -714,6 +797,7 @@ export async function createQvacEngine(config, log) {
     // and the next stream waits for that close.
     openAsr(opts, cb) {
       if (st.asrKind === 'parakeet') return openParakeet(opts, cb);
+      if (st.asrKind === 'vosk') return openVosk(opts, cb);
       let closed = false;
       let session = null;
       const queued = [];
@@ -875,7 +959,8 @@ export async function createQvacEngine(config, log) {
 
     async close() {
       await asrReleased();                               // a recognition stream closing: let it drain first
-      for (const id of [st.asr, st.llm, st.tts, st.embed]) await unload(id);
+      await freeAsr();
+      for (const id of [st.llm, st.tts, st.embed]) await unload(id);
       try { await sdk.close(); } catch { /* closed */ }
     },
   };

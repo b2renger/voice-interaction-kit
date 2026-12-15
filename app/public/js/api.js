@@ -53,6 +53,7 @@ export const api = {
   // Gemini Live: run one of the agent's patterns ({id, entry} | {start} | {signal}, the stage, what was said)
   geminiPattern: (id, q) => call('POST', `/api/agents/${enc(id)}/gemini-pattern`, q),
   geminiDecide: (id, q) => call('POST', `/api/agents/${enc(id)}/gemini-decide`, q),
+  log: (line) => call('POST', '/api/log', { line }),
   models: () => call('GET', '/models'),
   farms: (add) => call('GET', `/farms${add ? `?add=${enc(add)}` : ''}`),
   llmModels: (url, key) => call('POST', '/api/llm/models', { url, key }),

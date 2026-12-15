@@ -637,11 +637,16 @@ const VoiceCore = (function () {
         this.flushContext();
       }
     }
-    if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
-      for (const fc of msg.toolCall.functionCalls) this.onToolCall(fc);
-    }
+    if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) this.onToolCalls(msg.toolCall.functionCalls);
     if (msg.toolCallCancellation && Array.isArray(msg.toolCallCancellation.ids)) {
-      for (const id of msg.toolCallCancellation.ids) this.pendingTools.delete(id);
+      for (const id of msg.toolCallCancellation.ids) {
+        const p = this.pendingTools.get(id);
+        if (!p) continue;
+        clearTimeout(p.timer);
+        this.pendingTools.delete(id);
+        p.batch.left.delete(id);
+        this.answerBatch(p.batch);
+      }
       h.toolCancel(msg.toolCallCancellation.ids);
     }
     if (msg.sessionResumptionUpdate) {
@@ -655,27 +660,43 @@ const VoiceCore = (function () {
     }
   };
 
-  GeminiEngine.prototype.onToolCall = function (fc) {
-    const args = (fc && fc.args) || {};
-    const name = String((fc && fc.name) || '');
-    if (name === 'show_choices' || name === 'set_mood') {
-      if (name === 'show_choices') {
-        const options = Array.isArray(args.options) ? args.options.map(String).filter(Boolean).slice(0, 6) : [];
-        this.h.ui('choices', { question: String(args.question || ''), options: options });
-      } else {
-        this.h.ui('mood', { mood: String(args.mood || 'neutral') });
-      }
-      // SILENT: the model gets the result without talking about it (scheduling goes INSIDE response, as in the docs).
-      this.send({ toolResponse: { functionResponses: [{ id: fc.id, name: name, response: { result: 'ok', scheduling: 'SILENT' } }] } });
-      return;
-    }
+  /**
+   * The calls of one toolCall message are answered together, in ONE toolResponse, once the last one is ready: Gemini
+   * goes on talking after each toolResponse it gets, so two answers (set_mood and show_choices together, often at the
+   * start) made it say its reply twice (measured with the real Gemini Live, 2026-12-15).
+   */
+  GeminiEngine.prototype.onToolCalls = function (calls) {
+    const batch = { left: new Set(), responses: [] };
     const self = this;
-    const timer = setTimeout(function () {
-      if (!self.pendingTools.has(fc.id)) return;
-      self.sendToolResult(fc.id, { result: 'No response from the interface.' });
-    }, 10000);
-    this.pendingTools.set(fc.id, { name: name, timer: timer });
-    this.h.toolCall({ id: fc.id, name: name, args: args });
+    for (const fc of calls) {
+      const args = (fc && fc.args) || {};
+      const name = String((fc && fc.name) || '');
+      if (name === 'show_choices' || name === 'set_mood') {
+        if (name === 'show_choices') {
+          const options = Array.isArray(args.options) ? args.options.map(String).filter(Boolean).slice(0, 6) : [];
+          this.h.ui('choices', { question: String(args.question || ''), options: options });
+        } else {
+          this.h.ui('mood', { mood: String(args.mood || 'neutral') });
+        }
+        // SILENT: the model gets the result without talking about it (scheduling goes INSIDE response, as in the docs).
+        batch.responses.push({ id: fc.id, name: name, response: { result: 'ok', scheduling: 'SILENT' } });
+        continue;
+      }
+      batch.left.add(fc.id);
+      const timer = setTimeout(function () {
+        if (self.pendingTools.has(fc.id)) self.sendToolResult(fc.id, { result: 'No response from the interface.' });
+      }, 10000);
+      this.pendingTools.set(fc.id, { name: name, timer: timer, batch: batch });
+    }
+    for (const fc of calls) if (batch.left.has(fc.id)) this.h.toolCall({ id: fc.id, name: String(fc.name || ''), args: (fc && fc.args) || {} });
+    this.answerBatch(batch);
+  };
+
+  /** Sends a batch's answers once none is missing (nothing if all its calls were cancelled). */
+  GeminiEngine.prototype.answerBatch = function (batch) {
+    if (batch.left.size || batch.sent || !batch.responses.length) return false;
+    batch.sent = true;
+    return this.send({ toolResponse: { functionResponses: batch.responses } });
   };
 
   GeminiEngine.prototype.sendToolResult = function (id, result) {
@@ -684,7 +705,10 @@ const VoiceCore = (function () {
     clearTimeout(p.timer);
     this.pendingTools.delete(id);
     const response = result && typeof result === 'object' && !Array.isArray(result) ? result : { result: result };
-    return this.send({ toolResponse: { functionResponses: [{ id: id, name: p.name, response: response }] } });
+    p.batch.responses.push({ id: id, name: p.name, response: response });
+    p.batch.left.delete(id);
+    this.answerBatch(p.batch);
+    return true;
   };
 
   GeminiEngine.prototype.update = function () { /* nothing live: a setup cannot change during a session */ };

@@ -135,8 +135,8 @@ const ask = (o = {}, onDelta = () => {}) => remoteGenerate({
   await srv.ready;
   const base = `http://127.0.0.1:${srv.port}`;
   const models = await (await fetch(`${base}/models`)).json();
-  check(models.llm.length === 6 && models.asr.length === 5 && models.llm.filter((m) => m.default).map((m) => m.src).join() === 'QWEN3_1_7B_INST_Q4',
-    'server: /models offers config.json\'s choices (6 language models, 5 speech recognitions), the default marked', models.llm.map((m) => m.src));
+  check(models.llm.length === 7 && models.asr.length === 6 && models.llm.filter((m) => m.default).map((m) => m.src).join() === 'QWEN3_1_7B_INST_Q4',
+    'server: /models offers config.json\'s choices (7 language models, 6 speech recognitions), the default marked', models.llm.map((m) => m.src));
   const added = await (await fetch(`${base}/farms?add=${encodeURIComponent(`127.0.0.1:${farm.port}`)}`)).json();
   check(added.added === 'mock-farm' && added.farms.some((f) => f.id === 'mock-farm' && f.url === farm.url), 'server: /farms?add=<address> adds a farm', added);
   const bad = await (await fetch(`${base}/farms?add=127.0.0.1:1`)).json();

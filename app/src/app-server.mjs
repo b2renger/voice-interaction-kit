@@ -279,6 +279,11 @@ export async function startServer(o) {
       readJson(req).then((q) => decideForGemini(gd[1], q || {})).then((o) => json(res, 200, o), (e) => json(res, e.status || 400, { error: e.message }));
       return;
     }
+    // a line from the studio for the log (what Gemini, which runs in the window, said and did: vik.log shows it)
+    if (path === '/api/log' && req.method === 'POST') {
+      readJson(req).then((q) => { const line = String((q && q.line) || '').replace(/\s+/g, ' ').trim().slice(0, 600); if (line) log(`▸ studio: ${line}`); json(res, 200, { ok: true }); }, () => json(res, 400, { error: 'bad request' }));
+      return;
+    }
     if (path === '/api/prepare' && req.method === 'POST') { readJson(req).then(prepareFor).then((o) => json(res, 200, o), (e) => json(res, 200, { error: e.message })); return; }
     if (path === '/api/voice/test' && req.method === 'POST') { readJson(req).then((q) => testVoice(q, res)).catch((e) => { if (!res.headersSent) json(res, 400, { error: e.message }); }); return; }
     if (handleApi(req, res, path, { store, decide: decideForStudio })) return;

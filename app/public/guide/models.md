@@ -25,11 +25,13 @@ Without internet in the room, download the voice files from the [models page](ht
 
 **TranscribePsy EU (experimental)** is not a Whisper: a smaller model (307 MB) made for 25 European languages, very good in French. It needs a graphics card, or a Mac (on the processor alone the last words come late). VIK hears when someone speaks by the sound level, so a noisy room can start a turn by itself: set **Start-of-speech sensitivity** to **Low** in [Voice & timing](view:voice). English agents stay best with Whisper. Its download only comes from QVAC's peer-to-peer network, which some school networks block: download it once at home (choose it, then **Files → Download all models**).
 
+**Vosk (French)** is light (57 MB) and quick on a computer without a graphics card: it hears French as it is spoken, and the turn ends at once. On real voices it makes more mistakes than Whisper, more so in a noisy room. It listens in French only: in another language, Whisper listens instead. It hears that someone speaks by the sound level, as TranscribePsy does.
+
 ## The language model
 
 **Settings → Language model** chooses who writes the replies that a pattern hands over (an **Answer**), and the free answers. A line said as written (a **Say**) never needs one.
 
-- **On this computer**: a QVAC model, private and offline. A bigger model writes better replies but answers later: compare the felt wait. **Qwen3.5 2B** is the newest: fluent in French and English, with longer replies than Qwen3 1.7B.
+- **On this computer**: a QVAC model, private and offline. A bigger model writes better replies but answers later: compare the felt wait. To stick to the agent's knowledge, **Qwen3.5 4B** is the best here (on a French agent: every fact right, nothing invented), with a graphics card. **Qwen3.5 2B** is fluent but invents details more often than the 4B ones. The small ones (Qwen3 0.6B and 1.7B) sometimes put a plant in the wrong place: a **Say** line is always exact.
 - **An LLM farm**: a bigger model on another computer of the room (LlmOnLan). The farms the studio hears are listed: choose one. Not listed? Type the farm computer's address and click **Add**. On the farm computer, **Share compute** must be on. Some models think before they answer (Qwen3 and other thinking models), which means seconds of silence before each reply: VIK asks the farm's model not to, unless you tick **Let the model think before it answers**.
 - **A service**: Ollama or LM Studio on this computer, or OpenAI, Gemini, Mistral or OpenRouter online, with a key from their website. Choose it in the list, type the key, then **List its models** and pick one.
 

@@ -32,6 +32,7 @@ async function run(agent, q) {
 export async function sendSignal(agent, name, value) {
   if (gemini(agent)) {
     try {
+      ask(`the signal "${name}"`);
       const r = await run(agent, { signal: { name, value: value == null ? '' : String(value) } });
       if (r.ok) { agent.prompt(`(The signal "${name}" arrived. ${r.result})`); return; }
     } catch { /* the server did not answer: Gemini gets the signal as before */ }
@@ -39,7 +40,31 @@ export async function sendSignal(agent, name, value) {
   agent.sendSignal(name, value);
 }
 
+/**
+ * Gemini's turns in the log (vik.log): what it was asked (a sentence, the start, a signal), what it said, the tools it
+ * called. More than one reply to the same request is flagged: Gemini "talking twice" can be found afterwards.
+ */
+let asked = '';
+let replies = 0;
+let tools = [];
+const ask = (what) => { asked = what; replies = 0; tools = []; };
+function trace(agent) {
+  const clip = (t) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > 160 ? `${s.slice(0, 160)}…` : s; };
+  agent.on('user.text', (e) => { if (gemini(agent) && e.text) ask(`"${clip(e.text)}"`); });
+  agent.on('tool.call', (c) => { if (gemini(agent)) tools.push(c.name); });
+  agent.on('bot.end', (e) => {
+    if (!gemini(agent) || !e.text) return;
+    replies += 1;
+    const used = tools.length ? ` (tools: ${tools.join(', ')})` : '';
+    tools = [];
+    const line = replies > 1 ? `⚠ Gemini spoke again (reply ${replies}) for ${asked || 'nothing asked'}: "${clip(e.text)}"${used}`
+      : `Gemini, for ${asked || 'nothing asked'}: "${clip(e.text)}"${used}`;
+    api.log(line).catch(() => {});
+  });
+}
+
 export function initGeminiPatterns(agent) {
+  trace(agent);
   // what Gemini must know (the stage changed): once its reply is over, as the speaker's name; sent while it prepares
   // or says its reply, it would cut it off
   let toTell = '';
@@ -48,6 +73,7 @@ export function initGeminiPatterns(agent) {
   agent.on('state', (e) => { if (e.state === 'listening') flush(); });
   agent.on('start', () => {
     if (!gemini(agent)) return;
+    ask('the start of the conversation');
     stage = state.agent.interactions.start;
     said = ''; saidIn = ''; toTell = '';
     // the pattern "when the conversation starts" (it replaced the greeting: state.js, engineSettings)

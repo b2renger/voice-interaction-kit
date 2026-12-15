@@ -172,6 +172,31 @@ const tr = gem.log.filter((l) => l.kind === 'toolResponse').map((l) => l.msg.too
 check(tr && tr.response.open === true && tr.name === 'open_door', 'tool: the result goes back to Gemini', tr);
 await until(async () => (await port('State')) === 'listening', 6000);
 
+// several calls in one message: ONE answer for them all (Gemini goes on talking after each answer: two answers made the
+// real Gemini say its greeting twice, 2026-12-15)
+{
+  const answers = () => gem.log.filter((l) => l.kind === 'toolResponse').map((l) => l.msg.toolResponse.functionResponses.map((r) => r.id));
+  const a0 = answers().length;
+  await set('Text', 'BOTH');
+  await fire('Send text');
+  await until(async () => (await port('Mood')) === 'curious', 6000);
+  await sleep(300);
+  check(answers().length === a0 + 1 && answers()[a0].join() === 'fc-4,fc-5', 'tools: two calls in one message (set_mood, show_choices) get one answer, not two', answers().slice(a0));
+  await until(async () => (await port('State')) === 'listening', 6000);
+  const a1 = answers().length;
+  await set('Text', 'MIXED');
+  await fire('Send text');
+  await until(async () => (await port('Tool name')) === 'open_door' && (await port('Mood')) === 'happy', 6000);
+  await sleep(300);
+  const waited = answers().length === a1;
+  await set('Tool result', '{"open": true}');
+  await fire('Send tool result');
+  await sleep(300);
+  check(waited && answers().length === a1 + 1 && answers()[a1].join() === 'fc-6,fc-7',
+    'tools: a silent call and one the patch answers, in one message: one answer, once the patch has answered', { waited, answers: answers().slice(a1) });
+  await until(async () => (await port('State')) === 'listening', 6000);
+}
+
 // ---- 5. interruptions ----------------------------------------------------------------------------------
 const intBefore = await triggered('On interruption');
 await set('Text', 'INTERRUPT_ME');
