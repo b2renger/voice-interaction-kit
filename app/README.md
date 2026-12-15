@@ -154,8 +154,9 @@ npm run server:mock
 | Qwen3 0.6B | 382 MB | the fastest, simple replies |
 | Llama 3.2 1B | 773 MB | fast, best in English |
 | **Qwen3 1.7B** (default) | 1.06 GB | balanced |
-| Qwen3.5 2B | 1.33 GB | newer, fluent, longer replies |
+| Qwen3.5 2B | 1.33 GB | fluent, but invents details more often |
 | Qwen3 4B | 2.5 GB | smarter, slower: a graphics card helps |
+| Qwen3.5 4B | 2.8 GB | follows the knowledge best (every fact right, nothing invented, on a French agent); needs a graphics card |
 | Qwen3 8B | 5.0 GB | the smartest here, needs a strong graphics card |
 
 A bigger model writes better replies, but you wait longer: compare the **felt wait** of each turn. With the patterns, many turns need no language model at all (a line said as written). All these models but TranscribePsy and Vosk download from Hugging Face, so they work on networks that block QVAC's peer-to-peer downloads.

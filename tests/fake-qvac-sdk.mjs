@@ -30,6 +30,7 @@ export const QWEN3_4B_Q4_K_M = entry('QWEN3_4B_Q4_K_M', 'hf', 'unsloth/Qwen3-4B-
 export const QWEN3_8B_INST_Q4_K_M = entry('QWEN3_8B_INST_Q4_K_M', 'hf', 'Qwen/Qwen3-8B-GGUF/blob/main/Qwen3-8B-Q4_K_M.gguf');
 // QVAC 0.27's new choices: TranscribePsy (a Parakeet model: addon 'parakeet'), Qwen3.5, the Audio8 voice (2 files)
 export const PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0 = { ...entry('PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0', 's3', 'qvac_models_compiled/ggml/transcribepsy/x/transcribepsy-250m-eu.gguf'), addon: 'parakeet' };
+export const QWEN3_5_4B_MTP_Q4_K_M = entry('QWEN3_5_4B_MTP_Q4_K_M', 'hf', 'unsloth/Qwen3.5-4B-MTP-GGUF/resolve/x/Qwen3.5-4B-Q4_K_M.gguf');
 export const QWEN3_5_2B_MTP_Q4_K_M = entry('QWEN3_5_2B_MTP_Q4_K_M', 'hf', 'unsloth/Qwen3.5-2B-MTP-GGUF/resolve/x/Qwen3.5-2B-Q4_K_M.gguf');
 export const TTS_LM_MULTILINGUAL_AUDIO8_Q4_0 = entry('TTS_LM_MULTILINGUAL_AUDIO8_Q4_0', 's3', 'qvac_models_compiled/ggml/audio8/x/audio8-lm-q4_0.gguf');
 export const TTS_CODEC_DECODER_AUDIO8_Q8_0 = entry('TTS_CODEC_DECODER_AUDIO8_Q8_0', 's3', 'qvac_models_compiled/ggml/audio8/x/audio8-codec-decoder-q8_0.gguf');

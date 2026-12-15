@@ -209,8 +209,8 @@ delete process.env.FAKE_P2P;
 // — the models offered in the window (config.json "choices") —
 const offer = engine.choices();
 const small = offer.asr.find((c) => c.src === 'WHISPER_SMALL_Q8_0');
-check(offer.asr.length === 6 && offer.llm.length === 6 && small.default && small.here === true && small.size === fake.WHISPER_SMALL_Q8_0.expectedSize,
-  'choices: 6 speech recognitions and 6 language models; Whisper small is the default, on this computer, with its size', offer.asr);
+check(offer.asr.length === 6 && offer.llm.length === 7 && small.default && small.here === true && small.size === fake.WHISPER_SMALL_Q8_0.expectedSize,
+  'choices: 6 speech recognitions and 7 language models; Whisper small is the default, on this computer, with its size', offer.asr);
 const psy = offer.asr.find((c) => c.src === 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0');
 check(psy && /experimental/.test(psy.label) && psy.p2pOnly && offer.llm.some((c) => c.src === 'QWEN3_5_2B_MTP_Q4_K_M'),
   'choices: TranscribePsy EU (experimental, from QVAC\'s registry only) and Qwen3.5 2B are offered', { psy, llm: offer.llm.map((c) => c.src) });
