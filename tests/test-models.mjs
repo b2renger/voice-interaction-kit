@@ -2,7 +2,7 @@
 // and size and loaded from its path (no network), and "Download all models" downloads only the missing ones,
 // giving up on a peer-to-peer download that receives nothing.
 //   node tests/test-models.mjs
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ process.env.HOME = home;
 process.env.USERPROFILE = home;
 const FAKE = pathToFileURL(join(ROOT, 'tests', 'fake-qvac-sdk.mjs')).href;
 process.env.QVAC_SDK = FAKE;
+process.env.VIK_VOSK_API = pathToFileURL(join(ROOT, 'tests', 'fake-vosk.mjs')).href;
 delete process.env.QVAC_RPC_INIT_TIMEOUT_MS;
 const fake = await import(FAKE);
 const dir = join(home, '.qvac', 'models');
@@ -208,8 +209,8 @@ delete process.env.FAKE_P2P;
 // — the models offered in the window (config.json "choices") —
 const offer = engine.choices();
 const small = offer.asr.find((c) => c.src === 'WHISPER_SMALL_Q8_0');
-check(offer.asr.length === 5 && offer.llm.length === 6 && small.default && small.here === true && small.size === fake.WHISPER_SMALL_Q8_0.expectedSize,
-  'choices: 5 speech recognitions and 6 language models; Whisper small is the default, on this computer, with its size', offer.asr);
+check(offer.asr.length === 6 && offer.llm.length === 6 && small.default && small.here === true && small.size === fake.WHISPER_SMALL_Q8_0.expectedSize,
+  'choices: 6 speech recognitions and 6 language models; Whisper small is the default, on this computer, with its size', offer.asr);
 const psy = offer.asr.find((c) => c.src === 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0');
 check(psy && /experimental/.test(psy.label) && psy.p2pOnly && offer.llm.some((c) => c.src === 'QWEN3_5_2B_MTP_Q4_K_M'),
   'choices: TranscribePsy EU (experimental, from QVAC\'s registry only) and Qwen3.5 2B are offered', { psy, llm: offer.llm.map((c) => c.src) });
@@ -364,6 +365,87 @@ check(asrLoads().length === n, '… and the same settings again load nothing mor
   check(q && /Qwen3\.5-2B/.test(q.src) && /^https:\/\/huggingface\.co\//.test(q.src) && q.modelConfig.reasoning_budget === 0,
     'Qwen3.5 2B: from Hugging Face, thinking off like Qwen3', q);
   await engine.prepare({ ...config.defaults }, () => {});
+}
+// Vosk (not QVAC's: engines/vosk.mjs): its library and its model downloaded over HTTPS, checked, unzipped; French only
+{
+  const V = await import(pathToFileURL(join(ROOT, 'app', 'src', 'engines', 'vosk.mjs')).href);
+  const fakeVosk = (await import(pathToFileURL(join(ROOT, 'tests', 'fake-vosk.mjs')).href));
+  // a zip of {name: content} (stored, and deflated for the bigger files), as Alpha Cephei's
+  const { deflateRawSync } = await import('node:zlib');
+  const zipOf = (files) => {
+    const locals = []; const central = []; let offset = 0;
+    for (const [n, content] of Object.entries(files)) {
+      const name = Buffer.from(n); const data = Buffer.from(content); const deflate = data.length > 20; const packed = deflate ? deflateRawSync(data) : data;
+      const head = Buffer.alloc(26); head.writeUInt16LE(20, 0); head.writeUInt16LE(deflate ? 8 : 0, 4); head.writeUInt32LE(packed.length, 14); head.writeUInt32LE(data.length, 18); head.writeUInt16LE(name.length, 22);
+      const sig = (x) => { const b = Buffer.alloc(4); b.writeUInt32LE(x); return b; };
+      const local = Buffer.concat([sig(0x04034b50), head, name, packed]);
+      const entry = Buffer.alloc(46); entry.writeUInt32LE(0x02014b50, 0); head.copy(entry, 6); entry.writeUInt32LE(offset, 42);
+      central.push(Buffer.concat([entry, name])); locals.push(local); offset += local.length;
+    }
+    const dir = Buffer.concat(central); const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(central.length, 8); end.writeUInt16LE(central.length, 10); end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, dir, end]);
+  };
+  const lib = zipOf({ 'vosk-test-lib/': '', 'vosk-test-lib/libvosk.dll': 'a fake library, long enough to be deflated' });
+  const mdl = zipOf({ 'vosk-model-test/am/final.mdl': 'a fake acoustic model, long enough to be deflated', 'vosk-model-test/conf/model.conf': 'x' });
+  const sha = (b) => createHash('sha256').update(b).digest('hex');
+  const served = { 'lib.zip': lib, 'model.zip': mdl };
+  const server = createServer((req, res) => { const b = served[req.url.slice(1)]; if (!b) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-length': b.length }); res.end(b); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${server.address().port}/`;
+  const LIB = { url: `${at}lib.zip`, size: lib.length, sha256: sha(lib), dir: 'vosk-test-lib', file: 'libvosk.dll' };
+  V.VOSK_LIBS[process.platform] = LIB;
+  V.VOSK_MODELS.fr = { url: `${at}model.zip`, size: mdl.length, sha256: sha(mdl), dir: 'vosk-model-test' };
+  // unzip refuses a name that would leave its folder
+  let escaped = null;
+  try { V.unzip(zipOf({ '../outside.txt': 'x' }), join(home, 'zipslip')); } catch (e) { escaped = e.message; }
+  check(/outside the folder/.test(escaped || ''), 'Vosk: a zip entry that would leave the models folder is refused', escaped);
+  const offerV = engine.choices().asr.find((c) => c.src === 'VOSK_SMALL_FR');
+  check(offerV && /French/.test(offerV.label) && offerV.here === false && offerV.size === lib.length + mdl.length, 'Vosk: offered, with its size (library + model), not yet here', offerV);
+  // a download whose bytes are not the ones expected is refused, nothing loads
+  V.VOSK_MODELS.fr = { ...V.VOSK_MODELS.fr, sha256: '0'.repeat(64) };
+  let bad = null;
+  try { await engine.prepare({ ...config.defaults, language: 'fr', localAsr: 'VOSK_SMALL_FR' }, () => {}); } catch (e) { bad = e.message; }
+  check(/SHA-256 differs/.test(bad || '') && !fakeVosk.calls.some((c) => c.fn === 'model'), 'Vosk: a model whose SHA-256 differs is refused, nothing loads', bad);
+  V.VOSK_MODELS.fr = { ...V.VOSK_MODELS.fr, sha256: sha(mdl) };
+  const progress = [];
+  await engine.prepare({ ...config.defaults, language: 'fr', localAsr: 'VOSK_SMALL_FR' }, (p) => progress.push(p));
+  check(existsSync(join(dir, 'vosk', 'vosk-test-lib', 'libvosk.dll')) && existsSync(join(dir, 'vosk', 'vosk-model-test', 'am', 'final.mdl'))
+    && fakeVosk.calls.some((c) => c.fn === 'model' && /vosk-model-test$/.test(c.path)) && engine.info().models.asr === 'VOSK_SMALL_FR'
+    && progress.some((p) => p.stage === 'speech recognition' && p.total) && logs.some((l) => /^▸ speech recognition: ready \(Vosk fr, .*from this computer/.test(l)),
+    'Vosk: downloaded (library, model), checked, unzipped in the models folder, loaded; the log says so', { asr: engine.info().models.asr, log: logs.filter((l) => /Vosk/.test(l)) });
+  const listed = engine.models().find((m) => m.vosk);
+  check(listed && listed.file && !listed.p2pOnly && engine.choices().asr.find((c) => c.src === 'VOSK_SMALL_FR').here === true, 'Vosk: then on this computer ("Download all models" has nothing to fetch)', listed);
+  // listening: a turn per speech, its text at the end (whole words, not glued), nothing on the room's noise
+  const seen = { vad: [], text: [], eot: [], errors: [] };
+  const asr = engine.openAsr({ endSilenceMs: 800 }, {
+    onVad: (v) => seen.vad.push(v), onText: (t, glued) => seen.text.push([t, !!glued]),
+    onEndOfTurn: (done) => seen.eot.push(done), onError: (e) => seen.errors.push(e.message),
+  });
+  const pcm = (ms, amp, noise = false) => { const a = Int16Array.from({ length: 16 * ms }, (_, i) => Math.round(amp * 32767 * (noise ? Math.random() * 2 - 1 : Math.sin(2 * Math.PI * 200 * i / 16000)))); return Buffer.from(a.buffer); };
+  const feed = async (ms, amp, noise) => { for (let t = 0; t < ms; t += 100) { asr.write(pcm(100, amp, noise)); await new Promise((r) => setTimeout(r, 2)); } };
+  const recs = () => fakeVosk.calls.filter((c) => c.fn === 'recognizer').length;
+  const r0 = recs();
+  await feed(1500, 0.002, true);
+  const before = recs() - r0;
+  await feed(1200, 0.2);
+  await feed(1500, 0.002, true);
+  const t = Date.now();
+  while (!seen.eot.length && Date.now() - t < 2000) await new Promise((r) => setTimeout(r, 20));
+  await feed(150, 0.2);                                            // a cough
+  await feed(1500, 0.002, true);
+  await new Promise((r) => setTimeout(r, 200));
+  check(before === 0 && seen.vad.slice(0, 2).join() === 'true,false' && seen.eot.length === 1 && seen.eot[0] === true
+    && seen.text.length === 1 && /^phrase \d+ du faux vosk$/.test(seen.text[0][0]) && seen.text[0][1] === false && !seen.errors.length,
+    'Vosk: nothing on the room\'s noise; a turn when someone speaks, its words at its end, then the end of turn (text complete); a cough ends no turn', seen);
+  asr.close();
+  // English: Vosk has no model for it here, the config's model (Whisper) listens instead
+  const w0 = fake.calls.filter((c) => c.fn === 'loadModel' && c.modelType === 'whisper').length;
+  await engine.prepare({ ...config.defaults, language: 'en', localAsr: 'VOSK_SMALL_FR' }, () => {});
+  check(fake.calls.filter((c) => c.fn === 'loadModel' && c.modelType === 'whisper').length === w0 + 1 && engine.info().models.asr === 'WHISPER_SMALL_Q8_0'
+    && fakeVosk.calls.some((c) => c.fn === 'freeModel') && logs.some((l) => /Vosk only listens in fr here: the conversation is in en, so WHISPER_SMALL_Q8_0 listens/.test(l)),
+    'Vosk: in English, Whisper listens instead (the log says why); Vosk\'s model is freed', engine.info().models);
+  server.close();
 }
 // — the server: a warm-up that fails (the voice cannot download) is not final —
 delete process.env.FAKE_P2P;

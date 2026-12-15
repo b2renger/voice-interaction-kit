@@ -147,6 +147,7 @@ npm run server:mock
 | **Whisper small** (default) | 264 MB | accurate |
 | Whisper large v3 turbo | 1.6 GB | the most accurate, slow without a graphics card |
 | TranscribePsy EU (experimental) | 307 MB | 25 European languages, very good in French; needs a graphics card or a Mac; peer-to-peer download only |
+| Vosk (French) | 57 MB | light and fast without a graphics card; less accurate on real voices; French only (another language: Whisper). Not a QVAC model: `src/engines/vosk.mjs` downloads `libvosk` and the model from Alpha Cephei over HTTPS, checked by SHA-256, and loads them with `koffi` |
 
 | Language model (writes the replies) | size | |
 |---|---|---|
@@ -157,7 +158,7 @@ npm run server:mock
 | Qwen3 4B | 2.5 GB | smarter, slower: a graphics card helps |
 | Qwen3 8B | 5.0 GB | the smartest here, needs a strong graphics card |
 
-A bigger model writes better replies, but you wait longer: compare the **felt wait** of each turn. With the patterns, many turns need no language model at all (a line said as written). All these models but TranscribePsy download from Hugging Face, so they work on networks that block QVAC's peer-to-peer downloads.
+A bigger model writes better replies, but you wait longer: compare the **felt wait** of each turn. With the patterns, many turns need no language model at all (a line said as written). All these models but TranscribePsy and Vosk download from Hugging Face, so they work on networks that block QVAC's peer-to-peer downloads.
 
 These lists are the `choices` in `config.json` (`models.asr.choices` and `models.llm.choices`). A teacher can add or remove models there: any name from the QVAC catalogue (or a file path or a URL), with a label. `src` stays the default. The app only loads the models in these lists.
 

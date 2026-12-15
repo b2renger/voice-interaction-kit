@@ -63,6 +63,7 @@ function check(appDir) {
   for (const f of ['engine.js', 'worker.js', 'codec-worker.js']) if (!existsSync(join(appDir, 'zonos-engine', f))) problems.push(`zonos-engine/${f} is missing (the voice engine "Zonos": npm run zonos:engine before packaging)`);
   if (!existsSync(join(appDir, 'models', 'campplus-voxceleb.onnx'))) problems.push('models/campplus-voxceleb.onnx is missing (recognizing people)');
   if (!resolveFrom(appDir, 'onnxruntime-node', appDir)) problems.push('onnxruntime-node is missing (recognizing people, Smart Turn)');
+  if (!resolveFrom(appDir, 'koffi', appDir)) problems.push('koffi is missing (the speech recognition Vosk)');
   const pagesFile = join(appDir, 'public', 'guide', 'pages.json');
   if (!existsSync(pagesFile)) problems.push('public/guide/pages.json is missing');
   else for (const p of JSON.parse(readFileSync(pagesFile, 'utf8'))) if (!existsSync(join(appDir, 'public', 'guide', `${p.id}.md`))) problems.push(`the Guide's page ${p.id}.md is missing`);

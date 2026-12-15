@@ -25,6 +25,8 @@ Without internet in the room, download the voice files from the [models page](ht
 
 **TranscribePsy EU (experimental)** is not a Whisper: a smaller model (307 MB) made for 25 European languages, very good in French. It needs a graphics card, or a Mac (on the processor alone the last words come late). VIK hears when someone speaks by the sound level, so a noisy room can start a turn by itself: set **Start-of-speech sensitivity** to **Low** in [Voice & timing](view:voice). English agents stay best with Whisper. Its download only comes from QVAC's peer-to-peer network, which some school networks block: download it once at home (choose it, then **Files → Download all models**).
 
+**Vosk (French)** is light (57 MB) and quick on a computer without a graphics card: it hears French as it is spoken, and the turn ends at once. On real voices it makes more mistakes than Whisper, more so in a noisy room. It listens in French only: in another language, Whisper listens instead. It hears that someone speaks by the sound level, as TranscribePsy does.
+
 ## The language model
 
 **Settings → Language model** chooses who writes the replies that a pattern hands over (an **Answer**), and the free answers. A line said as written (a **Say**) never needs one.

@@ -22,6 +22,8 @@ export function loadConfig(file) {
           { src: 'WHISPER_LARGE_V3_TURBO', label: 'Whisper large v3 turbo — the most accurate, slow without a graphics card' },
           // Parakeet, not Whisper (engines/qvac.mjs, openParakeet): 25 European languages, needs a graphics card or a Mac
           { src: 'PARAKEET_TRANSCRIBEPSY_250M_EU_Q8_0', label: 'TranscribePsy EU (experimental) — 25 European languages, good in French, needs a graphics card' },
+          // Vosk (engines/vosk.mjs): not QVAC's; French only (another language: src listens)
+          { src: 'VOSK_SMALL_FR', label: 'Vosk (French) — light and fast without a graphics card, less accurate on real voices' },
         ],
       },
       llm: {
