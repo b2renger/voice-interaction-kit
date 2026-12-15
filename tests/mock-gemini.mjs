@@ -135,6 +135,9 @@ export async function startMockGemini({ port = 0, key = 'test-key', token = 'tok
           if (/CHOICES/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-1', name: 'show_choices', args: { question: 'Which do you prefer?', options: ['Painting', 'Sculpture'] } }] } }));
           if (/MOOD/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-2', name: 'set_mood', args: { mood: 'happy' } }] } }));
           if (/TOOL/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-3', name: 'open_door', args: { room: 'room 2' } }] } }));
+          // as the real Gemini at the start of a conversation: several calls in ONE message (it goes on talking after each answer)
+          if (/BOTH/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-4', name: 'set_mood', args: { mood: 'curious' } }, { id: 'fc-5', name: 'show_choices', args: { question: 'Both?', options: ['Yes', 'No', 'Maybe'] } }] } }));
+          if (/MIXED/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-6', name: 'set_mood', args: { mood: 'happy' } }, { id: 'fc-7', name: 'open_door', args: { room: 'room 3' } }] } }));
           if (opts.callPattern) { const args = opts.callPattern; opts.callPattern = null; later(100, () => out({ toolCall: { functionCalls: [{ id: `fc-p-${++patternCalls}`, name: 'run_pattern', args } ] } })); }
           if (/GOAWAY/.test(text)) later(50, () => { out({ sessionResumptionUpdate: { newHandle: 'handle-1', resumable: true } }); out({ goAway: { timeLeft: '1s' } }); });
           if (/INTERRUPT_ME/.test(text)) later(700, () => interrupt());

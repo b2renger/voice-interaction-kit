@@ -127,6 +127,8 @@ else {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
+    const logged = [];                                   // what the studio writes in the log (vik.log)
+    page.on('request', (r) => { if (r.url().endsWith('/api/log') && r.method() === 'POST') { try { logged.push(JSON.parse(r.postData()).line); } catch { /* */ } } });
     await page.goto(`${base}/`);
     await page.waitForSelector(`#agentSelect option[value="${made.id}"]`, { state: 'attached' });
     await page.selectOption('#agentSelect', made.id);
@@ -183,6 +185,15 @@ else {
     await page.evaluate(async () => { const m = await import('/public/js/gemini-patterns.js'); await m.sendSignal(window.agent, 'visitor-near', ''); });
     const said = await until(() => clientTexts().slice(before).find((t) => /^\(The signal "visitor-near" arrived\. Now say exactly these words, and nothing more: "Hello there, come closer!"/.test(t)), 4000);
     check(said, 'studio: a client\'s signal runs its pattern, and Gemini says its line', clientTexts().slice(before));
+    // Gemini's turns in the log; a second reply to the same request is flagged (Gemini "talking twice")
+    await until(() => logged.find((l) => /^Gemini, for the signal "visitor-near": "/.test(l)), 5000);
+    check(logged.some((l) => /^Gemini, for "when do you open\?": ".*" \(tools: run_pattern\)$/.test(l)) && logged.some((l) => /^Gemini, for the signal "visitor-near": "/.test(l)),
+      'log: each Gemini reply, with what it answered (a sentence, a signal) and the tools it called', logged);
+    await until(() => page.evaluate(() => window.agent.state === 'listening'), 8000);
+    const n0 = logged.length;
+    await page.evaluate(() => window.agent.prompt('(Say hello again.)'));              // a reply nobody asked for
+    const twice = await until(() => logged.slice(n0).find((l) => /^⚠ Gemini spoke again \(reply 2\) for the signal "visitor-near": "/.test(l)), 5000);
+    check(twice, 'log: a second reply to the same request is flagged "⚠ Gemini spoke again"', logged.slice(n0));
     check(gem.errors.length === 0 && errors.length === 0, 'no Gemini protocol violation, no page error', { gemini: gem.errors, page: errors });
     await page.click('#stop');
   } finally {
