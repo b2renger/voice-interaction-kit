@@ -1,7 +1,7 @@
 // The voice server from the command line, without a window (the Electron app also uses it, as a module).
 //   npm run server            QVAC engine
 //   npm run server:mock       simulated engine, no models
-//   node src/server.mjs --port 8790 --host 127.0.0.1 --config config.json --agents <folder>
+//   node src/server.mjs --port 8770 --host 127.0.0.1 --config config.json --agents <folder>
 // The agents: --agents, or the VIK_AGENTS environment variable, or the app's own folder (the same as the window's).
 // The people recognized by their voice: --people, or VIK_PEOPLE, or the app's own people.json; with another agents
 // folder (the tests), a temporary one: never the user's.
@@ -40,7 +40,7 @@ try {
     peopleFile: args.people || process.env.VIK_PEOPLE ? resolve(String(args.people || process.env.VIK_PEOPLE))
       : overridden ? undefined : place.people,
     mock: !!args.mock || process.env.VOICE_ENGINE === 'mock',
-    port: Number(args.port || process.env.PORT || config.port || 8790),
+    port: Number(args.port || process.env.PORT || config.port || 8770),
     host: String(args.host || process.env.HOST || config.host || '127.0.0.1'),
     onStatus: ({ text }) => { if (process.stdout.isTTY && text) process.stdout.write(`\r${text}          `); },
   });

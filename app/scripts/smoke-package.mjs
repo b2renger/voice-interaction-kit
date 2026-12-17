@@ -56,7 +56,7 @@ async function evaluate(wsUrl, expression) {
 
 try {
   const base = await until('the server answers', async () => {
-    for (let p = 8790; p <= 8799; p++) {
+    for (let p = 8770; p <= 8779; p++) {
       try { const h = await (await fetch(`http://127.0.0.1:${p}/health`)).json(); if (h && h.models === 'ready') return `http://127.0.0.1:${p}`; } catch { /* next */ }
     }
     return null;

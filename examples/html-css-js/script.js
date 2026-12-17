@@ -5,7 +5,7 @@
 // The app listens and speaks; this page only shows what happens and sends commands.
 // Everything goes through one WebSocket: the app sends JSON messages, the page sends JSON commands.
 // All the messages: CONTRACT.md, "The clients protocol".
-const APP = 'ws://localhost:8790/events';   // VIK menu: Engine → Copy address for clients
+const APP = 'ws://localhost:8770/events';   // VIK menu: Engine → Copy address for clients
 const $ = (id) => document.getElementById(id);
 let ws;
 
