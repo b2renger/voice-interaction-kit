@@ -151,8 +151,12 @@ await fire('Send text');
 check(await until(async () => (await port('Choices'))?.length === 2, 6000), 'choices: the options arrive on the Choices port', await port('Choices'));
 check((await port('Question')) === 'Which do you prefer?', 'choices: the question');
 check((await port('Mood')) === 'happy', 'mood: set_mood → Mood port');
-const silent = gem.log.filter((l) => l.kind === 'toolResponse').map((l) => l.msg.toolResponse.functionResponses[0]);
-check(silent.some((r) => r.id === 'fc-1' && r.response.scheduling === 'SILENT' && r.response.result === 'ok' && !('scheduling' in r)), 'choices: SILENT tool response sent to Gemini (scheduling inside response)', silent);
+// (silent answers wait a moment for the turn's other calls: TOOL_SETTLE_MS)
+const silentNow = () => gem.log.filter((l) => l.kind === 'toolResponse').flatMap((l) => l.msg.toolResponse.functionResponses);
+await until(() => silentNow().some((r) => r.id === 'fc-1') && silentNow().some((r) => r.id === 'fc-2'), 3000);
+const silent = silentNow();
+check(silent.some((r) => r.id === 'fc-1' && r.scheduling === 'SILENT' && r.response.scheduling === 'SILENT' && r.response.result === 'ok'),
+  'choices: buttons shown while the model speaks: a SILENT answer (scheduling next to response, where the API reads it, and inside it as before)', silent);
 check(gem.errors.length === 0 && (await port('State')) !== 'error', 'tools: Gemini accepts the responses (no unknown field)', gem.errors);
 await until(async () => (await port('State')) === 'listening', 6000);
 await set('Choice index', 1);
@@ -194,6 +198,30 @@ await until(async () => (await port('State')) === 'listening', 6000);
   await sleep(300);
   check(waited && answers().length === a1 + 1 && answers()[a1].join() === 'fc-6,fc-7',
     'tools: a silent call and one the patch answers, in one message: one answer, once the patch has answered', { waited, answers: answers().slice(a1) });
+  await until(async () => (await port('State')) === 'listening', 6000);
+  // gemini-live-1 and gemini-4-live send a turn's calls in separate messages: still one answer
+  const a2 = answers().length;
+  await set('Text', 'SPLIT');
+  await fire('Send text');
+  await until(async () => (await port('Tool name')) === 'open_door' && (await port('Mood')) === 'excited', 6000);
+  await sleep(400);                                        // longer than the wait for a turn's other calls
+  const held = answers().length === a2;
+  await set('Tool result', '{"open": true}');
+  await fire('Send tool result');
+  await sleep(300);
+  check(held && answers().length === a2 + 1 && answers()[a2].join() === 'fc-8,fc-9',
+    'tools: a turn\'s calls in two messages (as gemini-live-1 and gemini-4-live send them) get one answer, once the patch has answered', { held, answers: answers().slice(a2) });
+  await until(async () => (await port('State')) === 'listening', 6000);
+  // gemini-3.8-live calls set_mood BEFORE it speaks and waits for the answer: a plain answer, or it never speaks
+  const starts0 = await triggered('On reply start');
+  const a3 = answers().length;
+  await set('Text', 'WAITS');
+  await fire('Send text');
+  const answered = () => gem.log.filter((l) => l.kind === 'toolResponse').flatMap((l) => l.msg.toolResponse.functionResponses).find((r) => r.id === 'fc-10');
+  const plain = await until(answered, 3000);
+  const spoke = await until(async () => (await triggered('On reply start')) > starts0, 6000);       // a reply with a voice
+  check(spoke && (await port('Mood')) === 'sorry' && plain && !('scheduling' in plain) && answers().length === a3 + 1,
+    'tools: a mood set before the model has spoken (as gemini-3.8-live does) gets a plain answer, and the reply is heard', { spoke: !!spoke, plain: plain || null });
   await until(async () => (await port('State')) === 'listening', 6000);
 }
 

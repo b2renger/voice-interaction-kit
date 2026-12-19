@@ -32,6 +32,21 @@ const where = () => 'Settings → Language model';
 const NO_THINKING = { chat_template_kwargs: { enable_thinking: false }, think: false };
 
 /**
+ * Gemini (Google's OpenAI-compatible address): its models think before they answer, and what they think counts in
+ * max_tokens. With VIK's 320 tokens a reply came out cut in the middle of a sentence (gemini-3.6-flash,
+ * gemini-3.8-flash) or empty (gemini-helium): measured on 2026-12-19. So they are asked not to think
+ * (reasoning_effort "none", which Google documents for this address); a model that refuses it (gemini-3.8-flash,
+ * gemini-4-hydrogen: "Thinking level MINIMAL is not supported for this model") thinks as little as it can ("low"),
+ * with THINKING_ROOM more tokens for that, and is remembered. Only for Google's address: other services refuse a
+ * parameter they don't know. (VIK_GEMINI_HOST: the tests' fake.)
+ */
+const THINKING_ROOM = 2048;
+const thinksLow = new Set();                         // the Gemini models that refused "none"
+export function isGemini(url) {
+  try { return new URL(base(url)).host === (process.env.VIK_GEMINI_HOST || 'generativelanguage.googleapis.com'); } catch { return false; }
+}
+
+/**
  * The reply as it is said: without a reasoning block written INTO it (models with no reasoning field write
  * <think>…</think> first). Only at the very start, as LlmOnLan's client does: anywhere else, the model is talking
  * about the tag. The start is held back while it may still be one; a block never closed is never said.
@@ -79,15 +94,22 @@ export function remoteGenerate({ remote, system, history, temperature, maxTokens
     if (!/^https?:\/\//i.test(base(remote.url))) throw new Error(`no address is set for ${label(remote)}: set it in ${where(remote)}.`);
     if (!remote.model) throw new Error(`no model is chosen for ${label(remote)}: choose it in ${where(remote)}.`);
     let res;
+    const gemini = remote.kind === 'service' && isGemini(remote.url);
+    /** effort: Gemini's reasoning_effort ('' for any other service, and for a farm) */
+    const post = (effort) => fetch(`${base(remote.url)}/chat/completions`, {
+      method: 'POST',
+      signal: ac.signal,
+      // a farm without a password takes any key (LlmOnLan's client sends this one); local servers take none
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${remote.key || 'sk-lol-lan'}` },
+      body: JSON.stringify({ model: remote.model, stream: true, temperature, max_tokens: maxTokens + (effort === 'low' ? THINKING_ROOM : 0), messages: [{ role: 'system', content: system }, ...history],
+        ...(remote.kind === 'farm' && !remote.thinking ? NO_THINKING : {}), ...(effort ? { reasoning_effort: effort } : {}) }),
+    });
     try {
-      res = await fetch(`${base(remote.url)}/chat/completions`, {
-        method: 'POST',
-        signal: ac.signal,
-        // a farm without a password takes any key (LlmOnLan's client sends this one); local servers take none
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${remote.key || 'sk-lol-lan'}` },
-        body: JSON.stringify({ model: remote.model, stream: true, temperature, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...history],
-          ...(remote.kind === 'farm' && !remote.thinking ? NO_THINKING : {}) }),
-      });
+      res = await post(gemini ? (thinksLow.has(remote.model) ? 'low' : 'none') : '');
+      if (gemini && res.status === 400 && !thinksLow.has(remote.model) && /thinking/i.test(await res.clone().text().catch(() => ''))) {
+        thinksLow.add(remote.model);                  // this model cannot stop thinking: as little as it can
+        res = await post('low');
+      }
     } catch (e) {
       if (cancelled) return { text, firstTokenMs, cancelled };
       const why = (e.cause && (e.cause.code || e.cause.message)) || e.message;

@@ -122,7 +122,7 @@ They are set in the studio. Clients don't change them. They belong to the **agen
 | `volume`, `playVoice` | 1, yes | volume, play through speakers | browser | browser |
 | `uiTools` | yes | it can show choices and a mood | `show_choices`, `set_mood` tools | `[[choices: …]]`, `[[mood: …]]` tags |
 | `extraTools` | empty | extra tools (JSON) | function declarations | — |
-| `geminiModel`; `apiKey`, `tokenUrl`, `geminiEndpoint` (this computer) | gemini-3.8-live | connection to Gemini: the model; the key or the token server | | |
+| `geminiModel`; `apiKey`, `tokenUrl`, `geminiEndpoint` (this computer) | gemini-3.8-live | connection to Gemini: the model (also tried: gemini-4-live, gemini-live-1; `VoiceCore.GEMINI_MODELS`); the key or the token server | | |
 | `serverUrl` (this computer) | the studio's own server | address of the local backend | | |
 | `title` | the name | the agent's name in the studio's list (persona.md only) | | |
 

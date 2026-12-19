@@ -18,6 +18,7 @@ import { initZonos } from './zonos.js';
 import { initVoices } from './voices.js';
 
 // ———————————————————————————— the conversation ————————————————————————————
+$('#geminiModelList').replaceChildren(...VoiceCore.GEMINI_MODELS.map(([id, label]) => h('option', { value: id }, label)));
 $('#geminiVoices').replaceChildren(...VoiceCore.GEMINI_VOICES.map(([n, c]) => h('option', { value: n }, `${n}, ${c}`)));
 $('#localVoices').replaceChildren(...VoiceCore.LOCAL_VOICES.map((v) => h('option', { value: v }, v)));
 const agent = VoiceCore.createVoiceAgent({ settings: engineSettings() });

@@ -25,6 +25,8 @@ export async function startMockFarm({ key = '', model = 'assistant', underlying 
       if (state.starting) { res.setHeader('retry-after', '120'); return json(res, 503, { error: { message: 'This farm\'s model is starting: about 2 minutes. Try again then.', type: 'api_error', code: 'lol_engine_starting' } }); }
       if (state.full) { res.setHeader('retry-after', '120'); return json(res, 429, { error: { message: 'lol_seats_full: every seat is taken', type: 'lol_seats_full' } }); }
       if (b.model !== model) return json(res, 400, { error: { message: `Invalid model name passed in model=${b.model}` } });
+      // state.mustThink: as gemini-3.8-flash on Google's OpenAI-compatible address, which refuses not to think
+      if (state.mustThink && ['none', 'minimal'].includes(b.reasoning_effort)) return json(res, 400, [{ error: { code: 400, message: 'Thinking level MINIMAL is not supported for this model. Please retry with other thinking level.', status: 'INVALID_ARGUMENT' } }]);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const chunk = (delta) => res.write(`data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', choices: [{ index: 0, delta }] })}\n\n`);
       chunk({ role: 'assistant', content: '' });

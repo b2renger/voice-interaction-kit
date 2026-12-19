@@ -95,6 +95,28 @@ const ask = (o = {}, onDelta = () => {}) => remoteGenerate({
   const ids = await remoteModels({ url: farm.url, key: 'secret' });
   check(ids.join() === 'assistant,other-model', 'service: GET /models lists what it serves', ids);
   check(/key was refused/.test(await rejects(remoteModels({ url: farm.url, key: 'nope' })) || '') && /must start with http/.test(await rejects(remoteModels({ url: 'ftp://x' })) || ''), 'service: the list says when the key is refused, or the address is wrong');
+  // Gemini as a service: its models think, and that counts in max_tokens (a reply came out cut, or empty): asked not to
+  {
+    const last = () => farm.requests[farm.requests.length - 1].body;
+    await svc().done;
+    const other = last();
+    process.env.VIK_GEMINI_HOST = `127.0.0.1:${farm.port}`;       // this fake is Google's address, for these checks
+    await svc().done;
+    const g = last();
+    check(!('reasoning_effort' in other) && g.reasoning_effort === 'none' && g.max_tokens === 50,
+      'Gemini (service): asked not to think (reasoning_effort "none"); any other service gets no such parameter', { other: other.reasoning_effort, gemini: g.reasoning_effort });
+    farm.state.mustThink = true;                                  // as gemini-3.8-flash: "Thinking level MINIMAL is not supported"
+    let n = farm.requests.length;
+    const r = await svc().done;
+    const tried = farm.requests.slice(n).map((x) => [x.body.reasoning_effort, x.body.max_tokens]);
+    check(r.text === 'Hello from the farm.' && tried.join(' ') === 'none,50 low,2098',
+      'Gemini (service): a model that cannot stop thinking thinks as little as it can ("low"), with room for it, and the reply comes', tried);
+    n = farm.requests.length;
+    await svc().done;
+    check(farm.requests.length === n + 1 && last().reasoning_effort === 'low', 'Gemini (service): … and that is remembered for its next replies (one request, not two)', farm.requests.slice(n).map((x) => x.body.reasoning_effort));
+    farm.state.mustThink = false;
+    delete process.env.VIK_GEMINI_HOST;
+  }
   // thinking (Qwen3…): a farm's model is asked not to think, unless the agent lets it; a service never gets the keys
   await ask().done;
   const off = farm.requests[farm.requests.length - 1].body;
