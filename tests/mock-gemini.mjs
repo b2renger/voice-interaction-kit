@@ -5,7 +5,7 @@
 // Like the real server:
 //   - any clientContent cuts the generation in progress ("interrupted", then the old reply's
 //     turnComplete if opts.turnCompleteAfterInterrupt), and only turnComplete:true asks for a reply;
-//   - an unknown field in a tool response (e.g. "scheduling" outside "response") closes the session (1007).
+//   - an unknown field in a tool response closes the session (1007).
 // In addition, for the tests:
 //   - the key "silent-key" opens the connection but never finishes the setup (a start that hangs);
 //   - POST /token hands out ephemeral tokens tok-1, tok-2… (like token-server/server.mjs);
@@ -13,7 +13,10 @@
 import { createServer } from 'node:http';
 import { attachWebSocket } from '../app/src/ws.mjs';
 
-const FUNCTION_RESPONSE_KEYS = new Set(['id', 'name', 'response', 'willContinue', 'parts']);
+// (`scheduling` next to `response`: accepted by the real API, and the only place it reads it: measured 2026-12-19)
+// A reply with WAITS: as gemini-3.8-live, the model calls set_mood BEFORE it speaks and waits for the answer: it speaks
+// when the answer comes, and stays quiet if that answer is SILENT.
+const FUNCTION_RESPONSE_KEYS = new Set(['id', 'name', 'response', 'willContinue', 'parts', 'scheduling']);
 
 export async function startMockGemini({ port = 0, key = 'test-key', token = 'tok-0' } = {}) {
   const log = [];          // everything that arrives, in order
@@ -73,6 +76,8 @@ export async function startMockGemini({ port = 0, key = 'test-key', token = 'tok
             const extra = Object.keys(fr).filter((k) => !FUNCTION_RESPONSE_KEYS.has(k));
             if (extra.length) { reject(`Invalid JSON payload received. Unknown name "${extra[0]}" at 'tool_response.function_responses[0]'`); return; }
           }
+          const waited = (msg.toolResponse.functionResponses || []).find((fr) => fr.id === 'fc-10');
+          if (waited && waited.scheduling !== 'SILENT') respond('AUDIO');
           return;
         }
         if (kind === 'clientContent') {
@@ -121,6 +126,12 @@ export async function startMockGemini({ port = 0, key = 'test-key', token = 'tok
         const timers = [];
         const later = (ms, f) => timers.push(setTimeout(() => { if (!cancelled) f(); }, ms));
         st.responding = { cancel() { cancelled = true; timers.forEach(clearTimeout); st.responding = null; } };
+        if (/WAITS/.test(text)) {
+          out({ toolCall: { functionCalls: [{ id: 'fc-10', name: 'set_mood', args: { mood: 'sorry' } }] } });
+          out({ serverContent: { turnComplete: true } });
+          st.responding = null;
+          return;
+        }
         const long = /LONG|INTERRUPT_ME/.test(text);
         const seconds = long ? 4 : 1.2;
         const chunks = Math.round(seconds / 0.2);
@@ -137,6 +148,8 @@ export async function startMockGemini({ port = 0, key = 'test-key', token = 'tok
           if (/TOOL/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-3', name: 'open_door', args: { room: 'room 2' } }] } }));
           // as the real Gemini at the start of a conversation: several calls in ONE message (it goes on talking after each answer)
           if (/BOTH/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-4', name: 'set_mood', args: { mood: 'curious' } }, { id: 'fc-5', name: 'show_choices', args: { question: 'Both?', options: ['Yes', 'No', 'Maybe'] } }] } }));
+          // as gemini-live-1 and gemini-4-live: a turn's calls in SEPARATE messages, a few milliseconds apart
+          if (/SPLIT/.test(text)) { later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-8', name: 'set_mood', args: { mood: 'excited' } }] } })); later(120, () => out({ toolCall: { functionCalls: [{ id: 'fc-9', name: 'open_door', args: { room: 'room 4' } }] } })); }
           if (/MIXED/.test(text)) later(100, () => out({ toolCall: { functionCalls: [{ id: 'fc-6', name: 'set_mood', args: { mood: 'happy' } }, { id: 'fc-7', name: 'open_door', args: { room: 'room 3' } }] } }));
           if (opts.callPattern) { const args = opts.callPattern; opts.callPattern = null; later(100, () => out({ toolCall: { functionCalls: [{ id: `fc-p-${++patternCalls}`, name: 'run_pattern', args } ] } })); }
           if (/GOAWAY/.test(text)) later(50, () => { out({ sessionResumptionUpdate: { newHandle: 'handle-1', resumable: true } }); out({ goAway: { timeLeft: '1s' } }); });

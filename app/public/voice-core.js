@@ -37,6 +37,17 @@ const VoiceCore = (function () {
   ];
   const EVENT_SET = new Set(EVENTS);
 
+  /**
+   * The Gemini Live models offered in the studio (the field takes any other name: these are suggestions). All three
+   * tried with the real API on 2026-12-19, with this setup. Not offered: gemini-3.8-live-extended-thinking, which
+   * needs a thinking level, takes 5 to 16 s to call a tool and did not say its result.
+   */
+  const GEMINI_MODELS = [
+    ['gemini-3.8-live', 'Gemini 3.8 Live (September 2026)'],
+    ['gemini-4-live', 'Gemini 4 Live (December 2026)'],
+    ['gemini-live-1', 'Gemini Live 1 (December 2026, the one Google recommends)'],
+  ];
+
   /** Gemini's 30 prebuilt voices (name, character as described by Google). */
   const GEMINI_VOICES = [
     ['Zephyr', 'bright'], ['Puck', 'upbeat'], ['Charon', 'informative'], ['Kore', 'firm'],
@@ -402,10 +413,14 @@ const VoiceCore = (function () {
   // ---------------------------------------------------------------------------
 
   const DROP_TAIL_MS = 500;      // window for the tail of an interrupted reply (see clientContent)
+  const TOOL_SETTLE_MS = 200;    // a turn's tool calls come within 30 ms of each other (see onToolCalls)
+  const SPOKE_JUST_NOW_MS = 1500; // a tool called this soon after the model's last words, with nothing from the person since, belongs to that reply
 
   function GeminiEngine(hooks) {
     this.h = hooks; this.ws = null; this.s = null; this.resume = null; this.url = '';
     this.closing = false; this.retries = 0; this.pendingTools = new Map(); this.ready = false;
+    this.batch = null;            // the tool answers being gathered for one toolResponse (onToolCalls)
+    this.lastContentAt = 0;       // when the model last said something
     this.pendingReject = null;
     // The generation in progress on Gemini's side, and what WE caused:
     this.generating = false;      // from the model's first content until turnComplete / interrupted
@@ -543,6 +558,7 @@ const VoiceCore = (function () {
       this.ownInterrupt = true;
       this.dropOldUntil = Date.now() + DROP_TAIL_MS;
     }
+    if (complete !== false) this.lastContentAt = 0;      // a new request: what the model said before belongs to the last one
     return this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: String(text) }] }], turnComplete: complete !== false } });
   };
 
@@ -593,7 +609,7 @@ const VoiceCore = (function () {
   GeminiEngine.prototype.handle = function (msg) {
     const h = this.h;
     if (msg.voiceActivity && msg.voiceActivity.type) {
-      if (msg.voiceActivity.type === 'ACTIVITY_START') h.remoteSpeech(true);
+      if (msg.voiceActivity.type === 'ACTIVITY_START') { h.remoteSpeech(true); this.lastContentAt = 0; }
       if (msg.voiceActivity.type === 'ACTIVITY_END') { h.remoteSpeech(false); h.userTurnEnd(); }
     }
     const sc = msg.serverContent;
@@ -607,7 +623,7 @@ const VoiceCore = (function () {
         if (!ours) h.interrupted(0, 'user');
         this.flushContext();
       }
-      if (sc.inputTranscription && sc.inputTranscription.text) h.userTranscript(sc.inputTranscription.text, 'append');
+      if (sc.inputTranscription && sc.inputTranscription.text) { h.userTranscript(sc.inputTranscription.text, 'append'); this.lastContentAt = 0; }
       const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
       const content = parts.some(function (p) { return p && p.inlineData && p.inlineData.data; }) || !!(sc.outputTranscription && sc.outputTranscription.text);
       const drop = content && this.dropping();
@@ -615,6 +631,8 @@ const VoiceCore = (function () {
         // Content after the window, with no confirmation from Gemini: the old reply stopped without saying so.
         this.ownInterrupt = false;
         this.generating = true; this.swallowTurnComplete = false;
+        this.lastContentAt = Date.now();
+        if (this.batch && !this.batch.sent) this.batch.afterSpeech = true;     // it speaks while its tools are answered
       }
       if (!drop) {
         for (const p of parts) {
@@ -661,13 +679,26 @@ const VoiceCore = (function () {
   };
 
   /**
-   * The calls of one toolCall message are answered together, in ONE toolResponse, once the last one is ready: Gemini
-   * goes on talking after each toolResponse it gets, so two answers (set_mood and show_choices together, often at the
-   * start) made it say its reply twice (measured with the real Gemini Live, 2026-12-15).
+   * The tool calls of one turn are answered together, in ONE toolResponse, once the last one is ready: Gemini goes on
+   * talking after each toolResponse it gets, so two answers made it say its reply twice. Measured with the real
+   * Gemini Live: gemini-3.8-live sends a turn's calls in one message (2026-12-15); gemini-live-1 and gemini-4-live
+   * send them in separate messages 6 to 29 ms apart (2026-12-19: the line said twice in 6 runs of 12 with an answer
+   * per message, in none of 13 with one answer). So a batch stays open until it is sent, the next message's calls join
+   * it, and a batch with only silent answers (set_mood, show_choices) waits TOOL_SETTLE_MS for the calls that follow.
+   *
+   * An answer to set_mood or show_choices alone is SILENT only when the model has already started to speak
+   * (afterSpeech): gemini-live-1 speaks, then calls them, and would speak again on a plain answer. gemini-3.8-live
+   * calls them first and waits for the answer to speak: told SILENT, it never said its greeting (measured 2026-12-19).
+   * The API reads `scheduling` next to `response`; inside `response`, where it has always been, it is only data.
    */
   GeminiEngine.prototype.onToolCalls = function (calls) {
-    const batch = { left: new Set(), responses: [] };
+    if (!this.batch || this.batch.sent) {
+      this.batch = { left: new Set(), responses: [], timer: 0, spoken: false, waited: false,
+        afterSpeech: this.generating || Date.now() - this.lastContentAt < SPOKE_JUST_NOW_MS };
+    }
+    const batch = this.batch;
     const self = this;
+    const mine = [];
     for (const fc of calls) {
       const args = (fc && fc.args) || {};
       const name = String((fc && fc.name) || '');
@@ -678,24 +709,32 @@ const VoiceCore = (function () {
         } else {
           this.h.ui('mood', { mood: String(args.mood || 'neutral') });
         }
-        // SILENT: the model gets the result without talking about it (scheduling goes INSIDE response, as in the docs).
         batch.responses.push({ id: fc.id, name: name, response: { result: 'ok', scheduling: 'SILENT' } });
         continue;
       }
       batch.left.add(fc.id);
+      mine.push(fc);
       const timer = setTimeout(function () {
         if (self.pendingTools.has(fc.id)) self.sendToolResult(fc.id, { result: 'No response from the interface.' });
       }, 10000);
       this.pendingTools.set(fc.id, { name: name, timer: timer, batch: batch });
     }
-    for (const fc of calls) if (batch.left.has(fc.id)) this.h.toolCall({ id: fc.id, name: String(fc.name || ''), args: (fc && fc.args) || {} });
+    for (const fc of mine) this.h.toolCall({ id: fc.id, name: String(fc.name || ''), args: (fc && fc.args) || {} });
     this.answerBatch(batch);
   };
 
   /** Sends a batch's answers once none is missing (nothing if all its calls were cancelled). */
   GeminiEngine.prototype.answerBatch = function (batch) {
     if (batch.left.size || batch.sent || !batch.responses.length) return false;
+    clearTimeout(batch.timer);
+    if (!batch.spoken && !batch.waited) {                  // silent answers only: the turn's other calls may follow
+      const self = this;
+      batch.timer = setTimeout(function () { batch.waited = true; self.answerBatch(batch); }, TOOL_SETTLE_MS);
+      return false;
+    }
     batch.sent = true;
+    // nothing to say about a mood or buttons, once the reply is under way (see onToolCalls)
+    if (!batch.spoken && batch.afterSpeech) for (const r of batch.responses) r.scheduling = 'SILENT';
     return this.send({ toolResponse: { functionResponses: batch.responses } });
   };
 
@@ -706,6 +745,7 @@ const VoiceCore = (function () {
     this.pendingTools.delete(id);
     const response = result && typeof result === 'object' && !Array.isArray(result) ? result : { result: result };
     p.batch.responses.push({ id: id, name: p.name, response: response });
+    p.batch.spoken = true;
     p.batch.left.delete(id);
     this.answerBatch(p.batch);
     return true;
@@ -718,6 +758,8 @@ const VoiceCore = (function () {
     this.closing = true;
     for (const p of this.pendingTools.values()) clearTimeout(p.timer);
     this.pendingTools.clear();
+    if (this.batch) clearTimeout(this.batch.timer);
+    this.batch = null;
     this.contextQueue = [];
     if (this.pendingReject) this.pendingReject(cancelled());
     try { if (this.ws) this.ws.close(1000, 'stop'); } catch (e) { /* already closed */ }
@@ -1575,7 +1617,7 @@ const VoiceCore = (function () {
 
   return {
     version: '1.0.0',
-    STATES: STATES, EVENTS: EVENTS, DEFAULTS: DEFAULTS, GEMINI_VOICES: GEMINI_VOICES, LOCAL_VOICES: LOCAL_VOICES,
+    STATES: STATES, EVENTS: EVENTS, DEFAULTS: DEFAULTS, GEMINI_MODELS: GEMINI_MODELS, GEMINI_VOICES: GEMINI_VOICES, LOCAL_VOICES: LOCAL_VOICES,
     LOCAL_VOICE_ENGINES: LOCAL_VOICE_ENGINES, LOCAL_KEYS: LOCAL_KEYS,
     MOODS: MOODS, LANGUAGES: LANGUAGES, RESTART_KEYS: RESTART_KEYS,
     createVoiceAgent: createVoiceAgent,

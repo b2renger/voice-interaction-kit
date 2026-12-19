@@ -33,13 +33,15 @@ Without internet in the room, download the voice files from the [models page](ht
 
 - **On this computer**: a QVAC model, private and offline. A bigger model writes better replies but answers later: compare the felt wait. To stick to the agent's knowledge, **Qwen3.5 4B** is the best here (on a French agent: every fact right, nothing invented), with a graphics card. **Qwen3.5 2B** is fluent but invents details more often than the 4B ones. The small ones (Qwen3 0.6B and 1.7B) sometimes put a plant in the wrong place: a **Say** line is always exact.
 - **An LLM farm**: a bigger model on another computer of the room (LlmOnLan). The farms the studio hears are listed: choose one. Not listed? Type the farm computer's address and click **Add**. On the farm computer, **Share compute** must be on. Some models think before they answer (Qwen3 and other thinking models), which means seconds of silence before each reply: VIK asks the farm's model not to, unless you tick **Let the model think before it answers**.
-- **A service**: Ollama or LM Studio on this computer, or OpenAI, Gemini, Mistral or OpenRouter online, with a key from their website. Choose it in the list, type the key, then **List its models** and pick one.
+- **A service**: Ollama or LM Studio on this computer, or OpenAI, Gemini, Mistral or OpenRouter online, with a key from their website. Choose it in the list, type the key, then **List its models** and pick one. Gemini's models think before they answer: VIK asks them not to (their replies came out cut, or empty), and to think as little as they can when they cannot stop.
 
 Hearing, deciding and speaking always stay on this computer. With a farm or a service, the persona, the knowledge found and the conversation go there as text (never the sound). With an online service, they go to that company, under its terms.
 
 ## Gemini Live
 
 **Settings → Engine → Gemini Live, online.** Gemini then hears, decides and speaks by itself, at Google, with the persona and the knowledge in its prompt.
+
+**Settings → Gemini Live → Model** suggests three models: Gemini 3.8 Live (the one VIK starts with), Gemini 4 Live, and Gemini Live 1, the newest and the one Google recommends. Any other name can be typed there. Gemini Live 1 sometimes starts to answer in its own words before it says a pattern's line. A free key allows few conversations with the newest models: when Google closes the session with "You exceeded your current quota", wait, or go back to another model.
 
 **The patterns apply too: VIK acts, Gemini talks.** Once Gemini has heard what the person said, VIK's decision model picks the pattern, as with the local engine, and VIK does its actions: choices, mood, signals, OSC, the stage. So an OSC message or a signal goes out even when Gemini forgets the pattern. **Why it answered** shows each decision. Gemini answers in its own words: it gets the patterns in its prompt, and when it recognizes one it asks VIK for its words, said word for word for a **Say**. It sometimes misses one, or answers before VIK's actions are done. The pattern the conversation starts with, and those a client's signal fires, VIK runs entirely itself.
 
