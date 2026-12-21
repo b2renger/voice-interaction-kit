@@ -144,7 +144,7 @@ Verdict: ☐ pass ☐ needs work ☐ fail — Notes:
 
 ### A10 ★ The cables op connected to the VIK (R2, R11)
 1. VIK open, showing "Models ready", Engine = "Local (QVAC, on this machine)". Menu **Engine → Copy address for clients**.
-2. On the op: check that `App address` is this address (`ws://localhost:8790/events`, its default), then `Start`.
+2. On the op: check that `App address` is this address (`ws://localhost:8770/events`, its default), then `Start`.
 
 **Expected:** the conversation works from cables, with the local voice. The same outputs move as with Gemini, and `Engine` shows `local`. The studio shows the same conversation (face, subtitles, "Events"): the op does not open a conversation of its own, it follows and drives the app's.
 
@@ -673,7 +673,7 @@ Verdict: ☐ pass ☐ needs work ☐ fail — Notes:
 ### I10 Closing the studio while clients follow
 1. The op and both examples connected (A13), a conversation open. Close the VIK window (this quits the app).
 2. Wait ten seconds, then open the VIK again.
-3. (Optional, from the kit's folder) Quit the VIK, run `npm run server` in `app`, and open the lab page in Chrome (`http://localhost:8790`). Close only that tab, then open it again.
+3. (Optional, from the kit's folder) Quit the VIK, run `npm run server` in `app`, and open the lab page in Chrome (`http://localhost:8770`). Close only that tab, then open it again.
 
 **Expected:** 1. every client says so: the op's `App connected` goes to 0 and its frame says "Cannot reach the VIK app at …"; the HTML page says "VIK app not found: open it (this page reconnects on its own)."; the sketch says "Open the VIK app…". 2. they all come back on their own, with no click: `App connected` = 1, the agent's name and state are back, and Start works again from any client. 3. with the server running but no lab page, the op and the HTML page say "The VIK app is running, but its window is closed." (`App connected` = 0); when the page is open again, they follow again on their own.
 

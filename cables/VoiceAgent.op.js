@@ -7,7 +7,7 @@
 // How to use: cables/README.md. The messages: CONTRACT.md, "The clients protocol".
 
 // ---- Connection ---------------------------------------------------------------
-const inUrl = op.inString('App address', 'ws://localhost:8790/events');
+const inUrl = op.inString('App address', 'ws://localhost:8770/events');
 const inStart = op.inTriggerButton('Start');
 const inStop = op.inTriggerButton('Stop');
 op.setPortGroup('Connection', [inUrl, inStart, inStop]);
