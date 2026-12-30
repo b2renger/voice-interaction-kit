@@ -33,7 +33,7 @@ Every event has the shape `{type, state, t, …data}`: `t` is the time in millis
 | `listening` | back to listening | — | — |
 | `status` | information (loading, reconnecting…) | `text`, `progress` | — (`Status` port) |
 | `user.start` | the person starts speaking | `source` (`client`, `server`, `interruption`) | `On user start` |
-| `user.partial` | transcript in progress | `text` | — (`User text` port) |
+| `user.partial` | transcript in progress: the turn's text so far. With TinyASR (local engine) it also comes while a sentence is being spoken, with the words recognized so far, and may change until the sentence ends | `text` | — (`User text` port) |
 | `user.text` | what the person said, in full | `text`, `typed` (typed on the keyboard), `speaker` (only when people are recorded in Settings → People: their name, `''` someone not recognized) | — (`Last user text` port) |
 | `speaker` | who is speaking, recognized by their voice (people recorded in Settings → People): at the end of each spoken turn, before its `user.text` (local engine); with Gemini, only with `geminiPeople`, a moment after the end of the turn | `name` (`''`: someone not recognized), `closest` (the closest person anyway), `score` (0 to 1; null when too short), `short` (too short to tell) | — |
 | `user.end` | end of their turn (silence, or the Smart Turn model) | `speechMs` | `On user end` |
@@ -99,7 +99,7 @@ They are set in the studio. Clients don't change them. They belong to the **agen
 | `llmThinking` | no | an LLM farm's model may think before it answers. Off, VIK asks it not to (`chat_template_kwargs: {enable_thinking: false}` and `think: false`, as LlmOnLan's own client does): no seconds of silence before each reply. A reasoning block written at the start of any remote reply (`<think>…</think>`) is never said | — | sent with each reply |
 | `oscTo` | `127.0.0.1:10000` | where the patterns' "Send OSC" messages go: one or more `host:port`, separated by commas | — | applies to the next message |
 | `oscIn` | empty | the UDP port sensors and buttons send OSC to, on every network interface, while the studio is open with this agent. Their values reach the agent during a conversation; `/vik/start` and `/vik/stop` (no value or `1`; `0` does nothing) start and stop the conversation like the clients' `start` and `stop` (a start only with `clientsMayStart`), with Gemini too. Empty: not listening. A port already taken gives the error `osc` | `/vik/start`, `/vik/stop` only | listens again at once |
-| `endSilenceMs` | 800 | silence that ends a turn | `silenceDurationMs` | Whisper end of turn (with Smart Turn: the longest wait) |
+| `endSilenceMs` | 800 | silence that ends a turn | `silenceDurationMs` | the speech detector's end of turn: Whisper's, or VIK's for Parakeet, TinyASR, TranscribePsy and Vosk (with Smart Turn: the longest wait) |
 | `turnDetection` | `silence` | how the end of turn is decided: `silence` (the end silence alone) or `smart` (silence + the Smart Turn model: a sentence that sounds finished ends the turn at once) | — | Smart Turn model |
 | `startSensitivity` | `high` | how easily the start of speech is detected | `startOfSpeechSensitivity` | Silero VAD threshold |
 | `endSensitivity` | `high` | how easily it decides you're done | `endOfSpeechSensitivity` | minimum silence in a segment |

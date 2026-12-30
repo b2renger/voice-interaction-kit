@@ -16,8 +16,10 @@ Without `--strict`, a browser suite that can't find Playwright is reported as "s
 |---|---|---|
 | `node tests/test-text.mjs` | sentence splitting, cleanup for the voice, the `[[choices: …]]` tags, the same prompt on the browser side and the server side, and the Gemini tools as text or as an array, and the mic's gain and gate (block by block) | Node |
 | `node tests/test-protocol.mjs` | the local server protocol (simulated engine): turns, audio, typed text, interruption, voice change, Smart Turn (with a fake verdict), the voice dipping for a backchannel, stop phrases, spoken fillers | Node 22+ |
-| `node tests/test-protocol.mjs fake-qvac` | the same, with the QVAC adapter connected to a fake SDK that checks the options passed to QVAC, including the Chatterbox voice and a voice cloned in an agent, and an agent still set to Parler (removed) speaking with Supertonic | Node 22+ |
-| `node tests/test-models.mjs` | the models on this computer (QVAC adapter, fake SDK, QVAC 0.27): the decision model kept on its 0.21 file; TranscribePsy listened to by VIK's own speech detector (no stream on room noise, one per turn, its end of turn after its last words); Audio8 and Qwen3.5 2B; a download is found by name and size and loaded from its file; "Download all models" downloads only the missing ones and gives up on a peer-to-peer download that receives nothing; a failed warm-up is not final; the models offered in the window (`choices`), and that nothing else loads; an LLM farm frees the local model; on Windows, QVAC's worker starts without a console window; the voices from the mirror over HTTPS (size and SHA-256 checked; a wrong or silent mirror falls back to peer to peer), and a file put in the models folder by hand; Chatterbox on the CPU on Windows; another language or sensitivity changes Whisper in place (no reload), a load that fails says which model and where it was tried; a recognition stream that stops during a conversation opens again (3 times a minute at most); the log says where each model came from; with Gemini, the first sentence loads the decision model if the warm-up stopped before it | Node 22+ |
+| `node tests/test-protocol.mjs fake-qvac` | the same, with the QVAC adapter connected to a fake SDK that checks the options passed to QVAC, including the Chatterbox voice and a voice cloned in an agent, and an agent still set to Parler (removed) speaking with Supertonic; speech recognition is the default, Parakeet: VIK's voice detection (a fake one, by the level: `VIK_VAD_FAKE=energy`) and one QVAC transcription per spoken segment | Node 22+ |
+| `node tests/test-protocol.mjs fake-qvac whisper` | the same with Whisper chosen: QVAC's own recognition stream, its end silence, the end sensitivity changed in place | Node 22+ |
+| `node tests/test-asr.mjs` | speech recognition with Parakeet and TinyASR: the segmenter (speech start, padding, two thresholds, end of a segment, end of turn, a segment too long), the stream they share (texts in order, one per segment, live words, a recognizer that fails), a conversation fed its events (a noise-only segment does not hold the turn, live words shown), Silero VAD for real on LibriSpeech voices, TinyASR's WebAssembly builds, and TinyASR for real when its English model is on this computer (`~/.qvac/models/tinyasr-en-ru-uk.tzf`; otherwise skipped) | Node 22+ (optional: onnxruntime-node) |
+| `node tests/test-models.mjs` | the models on this computer (QVAC adapter, fake SDK, QVAC 0.27): the decision model kept on its 0.21 file; TranscribePsy listened to by VIK's own speech detector (no stream on room noise, one per turn, its end of turn after its last words); Audio8 and Qwen3.5 2B; a download is found by name and size and loaded from its file; "Download all models" downloads only the missing ones and gives up on a peer-to-peer download that receives nothing; a failed warm-up is not final; the models offered in the window (`choices`), and that nothing else loads; an LLM farm frees the local model; on Windows, QVAC's worker starts without a console window; the voices from the mirror over HTTPS (size and SHA-256 checked; a wrong or silent mirror falls back to peer to peer), and a file put in the models folder by hand; Chatterbox on the CPU on Windows; another language or sensitivity changes Whisper in place (no reload), a load that fails says which model and where it was tried; Parakeet v3 found in QVAC's `sets/` folder and loaded from it (QVAC 0.27's keys, not streamed), Whisper small listening instead when VIK's voice detection cannot run (the log says why, and it follows the sensitivity), TinyASR's models (all three for "Download all models", the language's at a conversation, a server without them), its download (uncompressed on the way, SHA-256 checked); a recognition stream that stops during a conversation opens again (3 times a minute at most); the log says where each model came from; with Gemini, the first sentence loads the decision model if the warm-up stopped before it | Node 22+ |
 | `node tests/test-agents.mjs` | the agents on disk (`app/src/agent/`): `persona.md` (front matter + markdown), CSV tables (separators, quotes, Excel's UTF-8 mark), `interactions.json` (normalized), the store (examples on first launch, old personas imported, trash, copy, export/import, hand edits seen, names that cannot leave the folder), and the studio's API through the server (a request named for another site refused, `/health` without the agents folder for websites, a quick stop with sockets open); files written by people and other programs (semicolons in a title, 200 000 rows, a BOM, `menu.CSV`, stages named as written) | Node 22+ |
 | `node tests/test-folder.mjs` | the VIK folder (`app/electron/folder.cjs`): the usual places and a chosen folder (agents, people, models), the choice kept in `folder.json`, a move (what it copies, what it refuses, its progress, nothing copied twice), the old copies removed at the next launch (only those found at the new place) | Node 22+ |
 | `node tests/test-session.mjs` | a conversation when things go wrong (`app/src/session.mjs`, the simulated engine): text typed too early, a model chosen during the first loading, a reload or a language that cannot load (the agent keeps hearing), a reply that fails (the turn ends, the next works), a closed conversation, OSC in from anything on the network; the voice kept at a steady level (a quiet sentence raised, a loud one lowered, silence untouched, no clipping); Parakeet's text pieces glued, its end of turn at once | Node 22+ |
@@ -45,14 +47,16 @@ Playwright: `npm install` at the root of the kit (it is a development dependency
 |---|---|---|
 | test-text | 45 | 0 |
 | test-protocol (simulated engine) | 48 | 0 |
-| test-protocol fake-qvac | 43 | 0 |
+| test-protocol fake-qvac | 44 | 0 |
+| test-protocol fake-qvac whisper | 43 | 0 |
+| test-asr | 23 | 1 |
 | test-agents | 78 | 0 |
 | test-decide | 110 | 0 |
 | test-session | 19 | 0 |
 | test-folder | 13 | 0 |
 | test-skill | 18 | 0 |
 | test-guide | 26 | 0 |
-| test-models | 83 | 0 |
+| test-models | 99 | 0 |
 | test-farm | 45 | 0 |
 | test-electron-main | 40 | 0 |
 | test-updates | 34 | 0 |
@@ -64,12 +68,12 @@ Playwright: `npm install` at the root of the kit (it is a development dependency
 | test-gemini | 104 | 0 |
 | test-gemini-patterns | 28 | 0 |
 | test-hub | 28 | 0 |
-| test-local | 188 | 0 |
-| **total** | **1208** | **1** |
+| test-local | 189 | 0 |
+| **total** | **1292** | **2** |
 
-test-smart-turn's count is with Python 3, numpy and onnxruntime installed (as on GitHub): without them, its Python reference checks are skipped, and it counts 26 (1193 in all). Its one skipped check is the real Smart Turn prediction through `onnxruntime-node`, when that package cannot be installed (`npm install` in `app` adds it).
+test-smart-turn's count is with Python 3, numpy and onnxruntime installed (as on GitHub): without them, its Python reference checks are skipped, and it counts 26 (1277 in all). test-asr's skipped check is TinyASR recognizing a voice, which needs its English model on the computer (37 MB, not downloaded by the tests). test-smart-turn's skipped check is the real Smart Turn prediction through `onnxruntime-node`, when that package cannot be installed (`npm install` in `app` adds it).
 
-**Checked with the real QVAC** (not in the automated suites, which use fakes): on Windows, with QVAC 0.21, the default models load from their files, and EmbeddingGemma 300M decides as intended on the example agents (34 sentences, English and French). Its score ranges (`models.decide.calibration`) were measured there; check them again after a QVAC upgrade.
+**Checked with the real QVAC** (not in the automated suites, which use fakes): on Windows, with QVAC 0.21, the default models load from their files, and EmbeddingGemma 300M decides as intended on the example agents (34 sentences, English and French). Its score ranges (`models.decide.calibration`) were measured there; check them again after a QVAC upgrade. On a Mac M1 with QVAC 0.27 (3.9), `npm run selftest` passes with each speech recognition, in English and in French: Parakeet (the default), `--asr TINYASR` and `--asr WHISPER_SMALL_Q8_0` each hear the sentence the voice said, and the end of turn.
 
 ## The Smart Turn suite
 

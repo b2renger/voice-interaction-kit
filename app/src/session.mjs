@@ -291,7 +291,8 @@ export class Session {
       { endSilenceMs: this.s.endSilenceMs, startSensitivity: this.s.startSensitivity, endSensitivity: this.s.endSensitivity },
       {
         onVad: (speaking) => this.onVad(speaking),
-        onText: (text, glued) => this.onText(text, glued),
+        onText: (text, info) => this.onText(text, info),
+        onPartial: (text) => this.onPartial(text),
         onEndOfTurn: (textDone) => this.onEndOfTurn(textDone),
         onError: (e) => this.asrStopped(e),
       },
@@ -471,12 +472,22 @@ export class Session {
   }
 
   /**
-   * Text heard. Whisper gives whole segments (joined with a space). Parakeet gives pieces that cut through words and
-   * carry their own spaces (glued), and its end of turn comes with all of them: a lone punctuation mark arriving
-   * first in a turn is the end of the previous one, dropped.
+   * Text heard. info (the engine's): true when the text is glued (below), or {segment: true}.
+   * Whisper gives whole segments (joined with a space). Parakeet's TranscribePsy gives pieces that cut through words
+   * and carry their own spaces (glued), and its end of turn comes with all of them: a lone punctuation mark arriving
+   * first in a turn is the end of the previous one, dropped. Parakeet TDT and TinyASR send exactly one text per
+   * segment ({segment: true}), '' when they heard only noise: that segment is then done too, and the turn does not
+   * wait for its text in vain.
    */
-  onText(text, glued = false) {
+  onText(text, info) {
+    const glued = info === true;
     const t = glued ? String(text || '').replace(/\s+/g, ' ') : String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t.trim() && info && info.segment) {
+      this.segPending = Math.max(0, this.segPending - 1);
+      if (this.duck) { if (this.segPending === 0 && !this.vadSpeaking) this.classifyDuck(); return; }
+      if (this.eotTimer && this.segPending === 0) { clearTimeout(this.eotTimer); this.eotTimer = 0; this.finishUserTurn(); }
+      return;
+    }
     if (!t.trim() || (glued && !this.userText && !/[\p{L}\p{N}]/u.test(t))) return;
     this.userText = glued ? `${this.userText}${t}`.trimStart() : this.userText ? `${this.userText} ${t}` : t;
     this.segPending = glued ? 0 : Math.max(0, this.segPending - 1);
@@ -489,7 +500,14 @@ export class Session {
     if (this.eotTimer && this.segPending === 0) { clearTimeout(this.eotTimer); this.eotTimer = 0; this.finishUserTurn(); }
   }
 
-  /** The engine's end of turn (silence of endSilenceMs). textDone: all its text has come already (Parakeet). */
+  /** The words of the segment being spoken, so far (TinyASR): shown live, after the turn's text, never kept. */
+  onPartial(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t || this.duck || !this.vadSpeaking) return;   // over a lowered agent: nothing shown until we know what it is
+    this.send({ type: 'user.partial', text: this.userText ? `${this.userText} ${t}` : t });
+  }
+
+  /** The engine's end of turn (silence of endSilenceMs). textDone: all its text has come already (TranscribePsy). */
   onEndOfTurn(textDone = false) {
     if (this.smartEnded) { this.smartEnded = false; return; }    // Smart Turn already ended this turn
     if (this.skipEot) { this.skipEot = false; return; }          // the end of a backchannel or of a "stop"

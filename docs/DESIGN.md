@@ -6,15 +6,16 @@
 
 ```
  microphone ─► HEAR ──────────► DECIDE ─────────────────────► REPLY ───────────────► SPEAK ─► speakers
-              Whisper           the decision model             a fixed line,          the local voice
-              (local)           (local, always):               or a language model:   (Supertonic,
-                                patterns, stages,              QVAC on this computer,  Chatterbox,
+              Parakeet,         the decision model             a fixed line,          the local voice
+              TinyASR or        (local, always):               or a language model:   (Supertonic,
+              Whisper (local)   patterns, stages,              QVAC on this computer,  Chatterbox,
                                 knowledge                      an LLM farm, or any     Zonos)
                                                                OpenAI-compatible
                                                                service
 ```
 
 - **Hearing, deciding and speaking always run on the computer.** Only the replies that a pattern hands to a language model (and the free answers) can go to another computer: an LLM farm on the local network, or an online service, if the person running the studio chooses one.
+- **Hearing** is one of several speech recognitions (Settings, `localAsr`): **Parakeet v3** by default (through QVAC), **TinyASR** (Telegram's, a WebAssembly build in the app, ~37 MB per group of languages), **Whisper** (four sizes, through QVAC), **TranscribePsy EU** (a streamed Parakeet, through QVAC) or **Vosk** (French). Whisper detects the voice inside QVAC. For Parakeet v3 and TinyASR, VIK does (Silero VAD on `onnxruntime-node`, `app/src/engines/vad.mjs`), cuts the speech at each short silence (`segmenter.mjs`) and has each piece transcribed (`segmented-asr.mjs`); TranscribePsy and Vosk listen by turns, with a detector on the sound level (`createLevelDetector`). The events are the same, so a conversation cannot tell them apart. TinyASR also sends the words of the piece being spoken (`user.partial`, live). When Parakeet v3 or TinyASR cannot listen, Whisper small (`models.asr.fallback`) does, and the log says why.
 - **Gemini Live** stays available as a separate, all-online mode: Gemini hears, decides and speaks by itself. It gets the persona and the knowledge in its prompt, and the patterns: it calls the one a sentence matches (the tool `run_pattern`, app/public/js/gemini-prompt.js), and the studio runs its actions through the server (app/src/gemini.mjs) and tells Gemini what to say. It is there to compare: a cloud agent next to a designed one.
 
 ## 2. Agents

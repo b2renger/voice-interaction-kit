@@ -13,6 +13,8 @@
 > **Correction.** This report says our sources did not confirm that the Supertonic voices shipped by QVAC speak French. They do: QVAC's own source lists French among Supertonic 3's 31 languages (`TTS_SUPERTONIC_LANGUAGES`), and the kit uses Supertonic 3 (`TTS_MULTILINGUAL_SUPERTONIC3_Q8_0`). So the default local voice does speak French.
 >
 > **Added 2 November 2026.** Three speech models published since this report (NVIDIA PersonaPlex, NetEase's Confucius4-R2T2, NVIDIA Nemotron 3.5 Transcribe): see "Three speech models checked in November 2026", before the conclusion. None runs on the students' laptops, but two are useful.
+>
+> **Added 30 December 2026.** Telegram's TinyASR and QVAC's Parakeet v3, measured against the kit's four Whispers: see "Speech recognition, measured December 2026". Since 3.9, Parakeet is the default and TinyASR a choice.
 
 # No open-source project replaces your kit
 
@@ -149,6 +151,28 @@ NetEase Youdao's R2T2 ("Real Real-Time Transcription") is a **streaming** speech
 ### Nemotron 3.5 Transcribe: excellent, but offline and server-sized
 
 NVIDIA's Nemotron 3.5 Transcribe (October 28, 2026) is a promptable model for transcription, speaker attribution and translation. It pairs a speech encoder with a mixture-of-experts language model of 30 billion parameters, about 4 billion of them active ([HF blog](https://huggingface.co/blog/nvidia/nemotron-transcribe-granary)). It covers 40 languages, French included, with speaker tags, word timestamps and vocabulary hints given in the prompt, under the permissive OpenMDW-1.1 license. But it is "an offline model", not a real-time streaming service, and its reference deployment is an H100 80 GB GPU ([HF Nemotron Transcribe](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B)). It has no place in the live loop. Its only plausible use is transcribing **recorded** user-test sessions ([`HUMAN_TESTS.md`](HUMAN_TESTS.md)) with who said what, on a hosted endpoint or a large GPU. Participants' recordings would then leave the school's machines, which calls for their consent. Granary v2, published with it, is a training dataset, not a model.
+
+## Speech recognition, measured December 2026
+
+Telegram published **TinyASR** on December 29, 2026: an on-device recognizer under Apache-2.0 (code and models), one INT4 model of 30 to 38 MiB per group of languages (75 in all), with punctuation, word timestamps, streaming with a second, more accurate pass, Silero VAD inside and its own end-of-turn head. It is a Rust library with a C API, also built to WebAssembly ([HF TinyASR](https://huggingface.co/TelegramMessenger/TinyASR); [GitHub tinyasr](https://github.com/dkaraush/tinyasr)). Its card compares it with Google's ML Kit and Apple's recognizers, not with Whisper; its full benchmark page does include Whisper and Parakeet ([benchmark](https://dkaraush.github.io/tinyasr/benchmark.html)). We measured it ourselves, next to the kit's four Whispers and **Parakeet TDT 0.6B v3**, which QVAC 0.21 already ships.
+
+**Method.** 150 English and 150 French sentences of the FLEURS test set (read speech, adults; the first recording of the first 150 sentences by id, about 26 minutes per language), on a Mac M1. Whisper and Parakeet through QVAC 0.21, Whisper with the kit's own settings (greedy, temperature 0, 4 threads, Silero VAD, graphics card). TinyASR through its prebuilt WebAssembly build, **one thread**, in Node. Word error rate (WER) on the whole set, the same normalization on both sides (lowercase, no punctuation); the confidence interval of a difference is a paired bootstrap over the sentences.
+
+| | WER English | WER French | per sentence, English / French | size |
+|---|---|---|---|---|
+| Parakeet TDT 0.6B v3 (Q8_0) | **5.3 %** | **5.3 %** | 58 / 60 ms (Core ML encoder); about 300 ms without it | 750 MB (+450 MB Core ML on a Mac) |
+| Whisper large v3 turbo | 5.4 % | 6.2 % | 1.8 / 1.9 s | 1.6 GB |
+| TinyASR, whole sentence (beam 4) | 7.0 % | 8.3 % | 350 / 590 ms | 37 MB per group |
+| TinyASR, live (the VIK's way) | 7.0 % | 8.5 % | final text 110 / 460 ms (median) after the audio ends | 37 MB per group |
+| Whisper small (the default until 3.9) | 7.9 % | 14.5 % | 580 / 700 ms | 264 MB |
+| Whisper base | 11.7 % | 28.6 % | 240 / 300 ms | 82 MB |
+| Whisper tiny | 15.6 % | 44.4 % | 160 / 210 ms | 44 MB |
+
+Against Whisper small, TinyASR is 0.9 points better in English (95 % interval −2.0 to +0.2: not significant) and 6.2 points better in French (−7.6 to −4.8); Parakeet is 2.5 and 9.2 points better (both significant). Our Whisper figures are within a point of those Telegram publishes for the same test set (Whisper small: 6.7 % and 14.4 %), which makes the comparison trustworthy. Live, TinyASR on one WebAssembly thread uses about 45 % of a core while someone speaks. Its English is best with its `en-ru-uk` model: the `en-es-it-pt` one makes 8.6 %.
+
+**What it means for the kit.** Parakeet is the most accurate and the fastest here, already in QVAC, and needs no new dependency: it became the default in 3.9. Its stream in QVAC 0.21 gives text only (no voice-activity events, no end of turn after a silence: `emitVadEvents` and `endOfTurnSilenceMs` are Whisper's), and QVAC 0.27 streams Parakeet TDT only in windows of 30 s or more, so VIK detects the voice itself (Silero VAD v6.3 on `onnxruntime-node`), cuts the speech at each short silence and transcribes each piece. QVAC has Parakeet on its peer-to-peer registry only, hence the models mirror. TinyASR is the light choice (three models of 37 MB cover the kit's six languages), runs the same everywhere without a native build, and is the first in the kit to give **live captions**: the words of the sentence being spoken (`user.partial`), the idea R2T2 embodied above. Whisper tiny and base are not usable in French.
+
+**Not measured:** Windows (Parakeet without Core ML, TinyASR without relaxed SIMD), children's voices, a noisy room, TinyASR's end-of-turn head (the VIK keeps its silence and Smart Turn). The human tests D7 and D8 cover the first three.
 
 ## Conclusion
 

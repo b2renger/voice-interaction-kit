@@ -471,11 +471,14 @@ await browser.close();
   await until(async () => (await opts('#llmLocal')).length > 1, 5000);
   const asr = await opts('#asrModels');
   const llm = await opts('#llmLocal');
-  check(asr.length === 6 && /^Whisper small — accurate \(default\)/.test((asr.find((o) => o.v === '') || {}).t) && asr.some((o) => /^TranscribePsy EU \(experimental\)/.test(o.t)) && asr.some((o) => /^Vosk \(French\)/.test(o.t)),
-    'studio: "Speech recognition" offers 4 Whisper models, TranscribePsy EU and Vosk, the default marked', asr);
+  check(asr.length === 8 && /^Parakeet v3 — the most accurate, and fast \(default\)/.test((asr.find((o) => o.v === '') || {}).t) && asr[1].v === 'TINYASR'
+    && asr.slice(2, 6).every((o) => /^Whisper /.test(o.t)) && /^TranscribePsy EU \(experimental\)/.test(asr[6].t) && /^Vosk \(French\)/.test(asr[7].t),
+  'studio: "Speech recognition" offers Parakeet (the default, marked), TinyASR, 4 Whisper models, TranscribePsy EU and Vosk', asr);
   check(llm.length === 7 && llm[2].v === '' && llm[2].t === 'Qwen3 1.7B — balanced (default), downloaded' && llm[3].v === 'QWEN3_5_2B_MTP_Q4_K_M', 'studio: the local language model: 7 models (Qwen3.5 2B and 4B among them), the default marked, downloaded or not', llm);
   await page.selectOption('#llmLocal', 'QWEN3_4B_Q4_K_M');
   check(await page.evaluate(() => window.agent.settings.localLlm === 'QWEN3_4B_Q4_K_M' && window.agent.settings.llm === 'local'), 'studio: choosing "Qwen3 4B" sets localLlm');
+  await page.selectOption('#asrModels', 'TINYASR');
+  check(await page.evaluate(() => window.agent.settings.localAsr) === 'TINYASR', 'studio: choosing "TinyASR" sets localAsr');
   await page.selectOption('#asrModels', 'WHISPER_BASE_Q8_0');
   check(await page.evaluate(() => window.agent.settings.localAsr) === 'WHISPER_BASE_Q8_0', 'studio: choosing "Whisper base" sets localAsr');
   // an LLM farm: listen for it, then add one by its address

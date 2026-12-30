@@ -8,7 +8,7 @@ Everything runs on this computer: it hears you, decides and speaks with open mod
 
 Every time you finish a sentence, the agent goes through four steps:
 
-1. **It hears.** A speech recognition model (Whisper) turns your voice into text.
+1. **It hears.** A speech recognition model (Parakeet, by default) turns your voice into text.
 2. **It decides.** A small decision model compares the sentence with the agent's *patterns* and its *knowledge*, and picks what to do. This is the part you design.
 3. **It replies.** Either a line you wrote, said as written, or a reply written by a language model, with what the agent knows.
 4. **It speaks.** A voice model reads the reply aloud.

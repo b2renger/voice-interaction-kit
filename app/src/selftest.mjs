@@ -6,6 +6,8 @@
 //   5. asks the language model for a reply;
 //   6. has the voice say the reply (→ selftest-reply.wav);
 // and prints the time taken by each step.
+//   npm run selftest -- --asr TINYASR --language fr   another speech recognition model (one of config.json's
+//                                                       "choices"), another language (en, fr, es, de, it, pt)
 import { writeFileSync } from 'node:fs';
 import { join, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +17,11 @@ import { systemPrompt } from './text.mjs';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = loadConfig(join(APP, 'config.json'));
+const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? String(process.argv[i + 1] || '') : ''; };
 const settings = {
   ...config.defaults,
+  ...(arg('asr') ? { localAsr: arg('asr') } : {}),
+  ...(arg('language') ? { language: arg('language') } : {}),
   name: 'Ada',
   persona: 'You are a warm museum guide.',
   shortAnswers: true,
@@ -72,7 +77,8 @@ try {
     if (line !== last) { last = line; if (process.stdout.isTTY) process.stdout.write(`\r${line}        `); }
   });
   if (process.stdout.isTTY) process.stdout.write('\n');
-  step('loading the three models', Date.now() - t0, true, `${config.models.asr.src} · ${config.models.llm.src} · ${config.models.tts.src}`);
+  const m = engine.info().models;
+  step('loading the three models', Date.now() - t0, true, `${m.asr}${m.asrWanted ? ` (instead of ${m.asrWanted}: see the log above)` : ''} · ${m.llm} · ${m.tts}`);
 } catch (e) { step('loading the models', null, false, e.message + '\n    (see the README: P2P network blocked? Vulkan up to date on Windows?)'); process.exit(1); }
 
 // 2. the voice

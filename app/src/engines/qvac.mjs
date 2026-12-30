@@ -1,12 +1,24 @@
-// QVAC engine: speech recognition (Whisper + Silero VAD, or Parakeet: TranscribePsy), language model (llama.cpp) and
-// voice (Supertonic, Chatterbox or Audio8), all local, through the @qvac/sdk SDK (tested against version 0.27 of its
-// source code, and its real models on 2026-12-14; 0.21 until 3.8.8).
+// QVAC engine: speech recognition, language model (llama.cpp) and voice (Supertonic, Chatterbox or Audio8), all local,
+// through the @qvac/sdk SDK (tested against version 0.27 of its source code, and its real models on 2026-12-14 and
+// 2026-12-30; 0.21 until 3.8.8).
+//
+// Speech recognition (config.json models.asr, setting localAsr), by the model's name:
+//   PARAKEET_TDT_…  Parakeet TDT v3 (NVIDIA, CC BY 4.0) through QVAC: the default. QVAC streams it only in 30 s windows
+//                   (no voice detection, no end of turn), so VIK detects the voice itself (Silero VAD, engines/vad.mjs),
+//                   cuts the speech into segments and has QVAC transcribe each one (engines/segmented-asr.mjs).
+//   TINYASR         TinyASR (Telegram, Apache-2.0), not QVAC: its WebAssembly build on a thread (engines/tinyasr.mjs),
+//                   one ~37 MB model per group of languages, the same segments, and the words shown as they are spoken.
+//   PARAKEET_…      the other Parakeet models (TranscribePsy EU): QVAC's stream, one per turn (openParakeet).
+//   VOSK_…          Vosk (French), not QVAC: engines/vosk.mjs, one recognizer per turn (openVosk).
+//   WHISPER_…       Whisper through QVAC, whose stream has its own voice detection (Silero, VAD_SILERO_5_1_2) and end of turn.
+// When Parakeet TDT or TinyASR cannot listen (no voice detection without onnxruntime-node, a model that cannot be
+// downloaded), Whisper (models.asr.fallback) listens instead, and the log says why.
 //
 // Interface shared by the engines (see engines/mock.mjs):
 //   prepare(settings, onProgress)                      loads / reloads the models for these settings
 //   models(), install(onProgress)                      (QVAC only) the models on this computer; downloads the missing ones
 //   choices()                                          the models offered for listening and thinking (config "choices")
-//   openAsr(opts, {onVad, onText, onEndOfTurn, onError}) → {write(pcmS16le16k), close()}
+//   openAsr(opts, {onVad, onText, onPartial, onEndOfTurn, onError}) → {write(pcmS16le16k), close()}
 //   generate({system, history, temperature, onDelta})   → {done: Promise<{text, firstTokenMs}>, cancel()}
 //   speak({voice, speed, language, engine}) → {write(phrase), end(), cancel(), frames: AsyncIterable}
 //
@@ -31,6 +43,9 @@ import { pipeline } from 'node:stream/promises';
 import { AsyncQueue, clamp, num } from '../util.mjs';
 import { modelMatcher } from '../agent/matcher.mjs';
 import { voskFiles, loadVoskModel, VOSK_MODELS } from './vosk.mjs';
+import { createSileroVad } from './vad.mjs';
+import { openSegmentedAsr } from './segmented-asr.mjs';
+import { createTinyAsr } from './tinyasr.mjs';
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // QVAC's download folder: <home>/.qvac/models. Its worker takes that home from SNAP_USER_COMMON when it is set,
@@ -48,11 +63,20 @@ const fileOf = (c) => String(c.registryPath || '').split('/').pop();
 function cachedFile(c) {
   const name = fileOf(c);
   if (!name || !c.expectedSize) return null;
+  const dir = modelsDir();
   try {
-    for (const f of readdirSync(modelsDir())) {
-      if ((f === name || f.endsWith(`_${name}`)) && statSync(join(modelsDir(), f)).size === c.expectedSize) return join(modelsDir(), f);
+    for (const f of readdirSync(dir)) {
+      if ((f === name || f.endsWith(`_${name}`)) && statSync(join(dir, f)).size === c.expectedSize) return join(dir, f);
     }
   } catch { /* nothing downloaded yet */ }
+  // a model QVAC downloads as a set of files keeps its name in a folder of its own: sets/<hash>/<file name>
+  // (Parakeet, with the Core ML encoder QVAC adds on a Mac: loaded from this path, it finds the encoder beside it)
+  try {
+    for (const d of readdirSync(join(dir, 'sets'))) {
+      const f = join(dir, 'sets', d, name);
+      try { if (statSync(f).size === c.expectedSize) return f; } catch { /* not in this set */ }
+    }
+  } catch { /* no set */ }
   return null;
 }
 
@@ -222,6 +246,8 @@ export async function createQvacEngine(config, log) {
   const M = config.models;
   const st = {
     asr: null, asrKey: '', asrBase: '', asrSrc: String(M.asr.src), asrKind: 'whisper', llm: null, llmKey: '', llmSrc: String(M.llm.src),
+    asrFallback: false, asrWanted: '', asrFallbackFor: '', asrJobs: Promise.resolve(),   // Parakeet TDT, TinyASR (segmented)
+    vad: null, tiny: null, tinyPack: '', asrLang: 'en',
     tts: null, ttsKey: '', ttsRate: 44100, ttsEngine: 'supertonic', ttsSrc: String(M.tts.src),
     asrClosing: null, asrDrainedAt: 0,
     embed: null, embedTried: false, matcher: null,   // the decision model (EmbeddingGemma), loaded once
@@ -231,8 +257,18 @@ export async function createQvacEngine(config, log) {
    * config's own. A persona file (shared between students) can thus only pick a model the config offers.
    */
   const pick = (wanted, m) => (wanted && (m.choices || []).some((c) => c && c.src === wanted) ? String(wanted) : String(m.src));
-  /** Parakeet (TranscribePsy…), Vosk (not QVAC's: engines/vosk.mjs) or Whisper: they listen differently (openAsr). */
-  const asrKindOf = (src) => (/^VOSK_/.test(String(src)) ? 'vosk' : cat(src) && cat(src).addon === 'parakeet' ? 'parakeet' : 'whisper');
+  /**
+   * How a model listens (openAsr): 'tdt' (Parakeet TDT, segmented), 'tinyasr' (not QVAC's: engines/tinyasr.mjs,
+   * segmented), 'parakeet' (TranscribePsy…: QVAC's stream), 'vosk' (not QVAC's: engines/vosk.mjs) or 'whisper'.
+   */
+  const asrKindOf = (src) => {
+    const n = String(src || '');
+    if (/^VOSK_/.test(n)) return 'vosk';
+    if (/^TINYASR/i.test(n)) return 'tinyasr';
+    if (/^PARAKEET_TDT_/i.test(n)) return 'tdt';
+    return cat(n) && cat(n).addon === 'parakeet' ? 'parakeet' : 'whisper';
+  };
+  const ASR_NAMES = { tdt: 'Parakeet', tinyasr: 'TinyASR' };
   const vosk = () => voskFiles(modelsDir());
   /** The language Vosk listens in, for this conversation's language ('' : it has no model for it). */
   const voskLang = (language) => { const l = String(language || '').slice(0, 2); return VOSK_MODELS[l] ? l : ''; };
@@ -242,6 +278,11 @@ export async function createQvacEngine(config, log) {
     if (!list.some((c) => c.src === String(m.src))) list.unshift({ src: String(m.src), label: String(m.src) });
     return list.map((c) => {
       if (asrKindOf(c.src) === 'vosk') return { src: c.src, label: String(c.label || c.src), default: c.src === String(m.src), size: vosk().size('fr'), here: vosk().present('fr'), p2pOnly: false };
+      if (asrKindOf(c.src) === 'tinyasr') {
+        // every language of the kit, one model per group: here when all are
+        const packs = tiny().packs();
+        return { src: c.src, label: String(c.label || c.src), default: c.src === String(m.src), size: packs.filter((x) => !x.file).reduce((n, x) => n + x.size, 0) || packs.reduce((n, x) => n + x.size, 0), here: packs.every((x) => x.file), p2pOnly: false };
+      }
       const e = cat(c.src) && cat(c.src).src ? cat(c.src) : null;
       // here: null for a path or a URL from config.json (not in the catalogue: unknown)
       return { src: c.src, label: String(c.label || c.src), default: c.src === String(m.src), size: e ? e.expectedSize || 0 : 0, here: e ? !!cachedFile(e) : null, p2pOnly: e ? p2pOnly(e) : false };
@@ -250,8 +291,11 @@ export async function createQvacEngine(config, log) {
   // QVAC releases a recognition stream a little AFTER it has drained: leave it that time before
   // opening another one or unloading the model.
   const ASR_RELEASE_MS = 300;
+  // Both read at once, before any wait: a Whisper stream sets st.asrClosing to its own close right after asking.
   const asrReleased = async () => {
-    if (st.asrClosing) await st.asrClosing;
+    const closing = st.asrClosing;
+    await st.asrJobs;                                  // a Parakeet TDT transcription still running
+    if (closing) await closing;
     const wait = st.asrDrainedAt ? ASR_RELEASE_MS - (Date.now() - st.asrDrainedAt) : 0;
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   };
@@ -277,6 +321,17 @@ export async function createQvacEngine(config, log) {
     } catch (e) {
       log(`✖ ${stage}: the mirror (${url}): ${e.message}. Trying QVAC's peer-to-peer network.`);
     }
+  }
+
+  /** Silero VAD for Parakeet TDT and TinyASR: created once, its runtime loaded the first time it is asked. */
+  function vad() {
+    if (!st.vad) st.vad = createSileroVad({ modelPath: localPath(M.asr.vadModel || 'models/silero-vad-v6.3.onnx'), log });
+    return st.vad;
+  }
+  /** TinyASR: its models in QVAC's models folder, its thread started when a model first loads. */
+  function tiny() {
+    if (!st.tiny) st.tiny = createTinyAsr({ modelsDir, vadPath: localPath(M.asr.vadModel || 'models/silero-vad-v6.3.onnx'), url: (M.asr.tinyasr || {}).url, log });
+    return st.tiny;
   }
 
   /** A model source: a name from the QVAC catalogue (e.g. WHISPER_SMALL_Q8_0), a local path or a URL. */
@@ -316,8 +371,15 @@ export async function createQvacEngine(config, log) {
   function models() {
     const C = M.tts.chatterbox || {};
     const A = M.tts.audio8 || {};
+    // the recognition model chosen (not the one listening instead after a failure: the chosen one is what to download)
+    const asrWanted = st.asrFallback ? st.asrWanted : st.asrSrc;
+    const kind = asrKindOf(asrWanted);
+    const segmented = kind === 'tdt' || kind === 'tinyasr';
     const wanted = [
-      ['speech recognition', st.asrSrc], ['voice detection', M.asr.vad], ['language model', st.llmSrc], ['voice (supertonic)', M.tts.src],
+      ['speech recognition', asrWanted],
+      // QVAC's voice detection is Whisper's: Parakeet TDT and TinyASR use VIK's own (models/silero-vad-v6.3.onnx)
+      ...(segmented ? [] : [['voice detection', M.asr.vad]]),
+      ['language model', st.llmSrc], ['voice (supertonic)', M.tts.src],
       ['voice (chatterbox)', C.src || 'TTS_T3_MULTILINGUAL_CHATTERBOX_Q4_0'],
       ['voice (chatterbox, part 2)', C.s3gen || 'TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0'],
       ...(st.ttsEngine === 'audio8' ? [['voice (audio8)', A.src || 'TTS_LM_MULTILINGUAL_AUDIO8_Q4_0'], ['voice (audio8, part 2)', A.decoder || 'TTS_CODEC_DECODER_AUDIO8_Q8_0']] : []),
@@ -330,6 +392,12 @@ export async function createQvacEngine(config, log) {
     if (st.asrKind === 'vosk' && st.asr) {
       const f = vosk();
       list.unshift({ stage: 'speech recognition (Vosk)', name: st.asrSrc, size: f.size(st.asr.lang), p2pOnly: false, mirror: null, file: f.present(st.asr.lang) ? f.modelPath(st.asr.lang) : null, vosk: st.asr.lang });
+    }
+    // TinyASR: a model per group of languages, from Hugging Face (not QVAC's catalogue)
+    if (kind === 'tinyasr') {
+      list.unshift(...tiny().packs().map((x) => ({
+        stage: `speech recognition (TinyASR ${x.pack})`, name: `TINYASR_${x.pack}`, size: x.size, p2pOnly: false, mirror: null, file: x.file, tinyasr: x.pack,
+      })));
     }
     return list;
   }
@@ -347,6 +415,14 @@ export async function createQvacEngine(config, log) {
       const stage = `${i + 1}/${todo.length} ${m.stage}`;
       if (m.vosk) {
         try { await vosk().install(m.vosk, downloadFromMirror, (p) => onProgress({ stage, ...p })); log(`▸ ${m.stage}: downloaded`); } catch (e) { log(`✖ ${m.stage}: ${e.message}`); failed.push(m); }
+        continue;
+      }
+      if (m.tinyasr) {
+        onProgress({ stage, progress: 0 });
+        try { await tiny().download(m.tinyasr, (p) => onProgress({ stage, ...p }), STALL_S); log(`▸ ${m.stage}: downloaded`); } catch (e) {
+          log(`✖ ${m.stage}: ${e.message}`);
+          failed.push(m);
+        }
         continue;
       }
       const c = cat(m.name);
@@ -385,6 +461,8 @@ export async function createQvacEngine(config, log) {
     }
     // the decision model may be on this computer now: the next preparation tries to load it again
     if (!st.embed) st.embedTried = false;
+    // so may the recognition model that could not load (Whisper listening instead): the next preparation tries again
+    if (st.asrFallback) st.asrKey = '';
     return failed;
   }
 
@@ -450,7 +528,7 @@ export async function createQvacEngine(config, log) {
   /** The speech recognition loaded, freed: a QVAC model, or Vosk's (not QVAC's). */
   async function freeAsr() {
     if (st.asrKind === 'vosk' && st.asr) { try { st.asr.free(); } catch (e) { log(`(freeing Vosk: ${e.message})`); } } else await unload(st.asr);
-    st.asr = null; st.asrKey = ''; st.asrBase = '';
+    st.asr = null; st.asrKey = ''; st.asrBase = ''; st.tinyPack = '';   // TinyASR's models stay on its thread (37 MB each)
   }
   /** Vosk listening in `lang`: downloaded the first time (library + model, ~57 MB over HTTPS), then loaded from disk. */
   async function prepareVosk(asrSrc, lang, onProgress) {
@@ -473,6 +551,141 @@ export async function createQvacEngine(config, log) {
     if (onProgress) onProgress({ stage, progress: 100 });
     log(`▸ ${stage}: ready (Vosk ${lang}, ${((Date.now() - t0) / 1000).toFixed(1)} s, from this computer, ${f.modelPath(lang)})`);
     st.asrKey = key; st.asrBase = key; st.asrSrc = asrSrc; st.asrKind = 'vosk';
+  }
+
+  /**
+   * Whisper (QVAC's Silero detector cuts the speech) or a streamed Parakeet (TranscribePsy: openParakeet), loaded
+   * through QVAC for these settings; on a graphics card already full, on the processor.
+   */
+  async function prepareQvacAsr(asrSrc, kind, s, language, onProgress) {
+    const endSilence = clamp(num(s.endSilenceMs, 800), 200, 5000);
+    const gpu = M.asr.useGpu !== false;
+    let asrConfig; let inPlace; let onCpu;
+    if (kind === 'parakeet') {
+      // Measured on 2026-12-14 (TranscribePsy EU, RTX 3050 Ti): with 500 ms windows and 1 s of look-ahead the last
+      // words come 0.6–1.2 s after the speech (2.2–2.8 s with the model's 2 s); 500 ms of look-ahead lost a short
+      // sentence. Its route: the English trunk, or the other languages' adapters ('auto' waits for 20 s of audio).
+      asrConfig = {
+        streaming: true, streamingChunkMs: 500, streamingRightLookaheadMs: 1000, streamingEmitPartials: false,
+        language: /^en\b/.test(language) ? 'en' : 'other', threads: M.asr.threads || 4, prewarm: true, useGpu: gpu,
+      };
+      inPlace = { language: asrConfig.language };
+      onCpu = { ...asrConfig, useGpu: false };
+    } else {
+      asrConfig = {
+        vadModelSrc: vadSource(),
+        audio_format: 's16le',
+        language,
+        strategy: 'greedy',
+        n_threads: M.asr.threads || 4,
+        no_timestamps: true,
+        suppress_blank: true,
+        suppress_nst: true,
+        temperature: 0,
+        vad_params: {
+          threshold: s.startSensitivity === 'low' ? 0.6 : 0.45,
+          min_speech_duration_ms: 250,
+          // a sentence is transcribed after this silence; it stays shorter than the end of turn
+          min_silence_duration_ms: Math.min(s.endSensitivity === 'low' ? 500 : 300, Math.max(150, endSilence - 150)),
+          max_speech_duration_s: 30,
+          speech_pad_ms: 100,
+        },
+        contextParams: { use_gpu: gpu },
+      };
+      inPlace = { language: asrConfig.language, vad_params: asrConfig.vad_params };
+      onCpu = { ...asrConfig, contextParams: { use_gpu: false } };
+    }
+    const asrKey = JSON.stringify([asrSrc, asrConfig]);
+    // The language and the detection (vad_params) change in place: QVAC applies them to the loaded model
+    // (asr-ggml reload(): no new whisper context). Another agent, its sensitivities, the conversation's language
+    // then cost no reload. Only another model, the graphics card or the VAD model need a load.
+    const { language: _language, vad_params: _vad, ...fixed } = asrConfig;
+    const asrBase = JSON.stringify([asrSrc, fixed]);
+    if (asrKey !== st.asrKey) {
+      await asrReleased();                             // the current stream must be released before changing the model
+      let tuned = false;
+      if (st.asr && asrBase === st.asrBase) {
+        try {
+          await sdk.loadModel({ modelId: st.asr, modelType: kind, modelConfig: inPlace });
+          tuned = true;
+          log(`▸ speech recognition: now ${language}, without reloading`);
+        } catch (e) {
+          log(`(speech recognition could not change in place, ${e.message}: it reloads)`);
+        }
+      }
+      if (!tuned) {
+        await freeAsr();                                 // if the load fails, the next prepare loads again
+        try {
+          st.asr = await load('speech recognition', source(asrSrc, kind), asrConfig, onProgress);
+        } catch (e) {
+          // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
+          // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
+          if (!gpu) throw new Error(`Speech recognition (${asrSrc}) could not load: ${e.message}`);
+          log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
+          try {
+            st.asr = await load('speech recognition', source(asrSrc, kind), onCpu, onProgress);
+          } catch (e2) {
+            throw new Error(`Speech recognition (${asrSrc}) could not load, neither on the graphics card (${e.message}) nor on the processor (${e2.message}). Click Start to try again.`);
+          }
+        }
+        st.asrBase = asrBase;
+      }
+      st.asrKey = asrKey; st.asrSrc = asrSrc; st.asrKind = kind;
+    }
+  }
+
+  /**
+   * Parakeet TDT or TinyASR, and VIK's voice detection (Silero), which both need. When they cannot listen here, the
+   * fallback (models.asr.fallback, Whisper) does, and keeps doing so with these settings until "Download all models"
+   * (install) has the chosen model tried again.
+   */
+  async function prepareSegmented(asrSrc, kind, s, language, onProgress) {
+    // Parakeet hears the language by itself (25 European languages); TinyASR loads the model of the language
+    const wantedKey = JSON.stringify([asrSrc, kind === 'tinyasr' ? language : '']);
+    const fb = String(M.asr.fallback || 'WHISPER_SMALL_Q8_0');
+    if (st.asrFallback && st.asrFallbackFor === wantedKey) { await prepareQvacAsr(fb, 'whisper', s, language, onProgress); return; }
+    if (wantedKey === st.asrKey) return;
+    await asrReleased();                               // the current stream or turn ends first
+    await freeAsr();                                   // if the load fails, the next prepare loads again
+    st.asrWanted = asrSrc; st.asrFallback = false;
+    try {
+      if (!(await vad().ready())) throw new Error('VIK\'s voice detection (Silero VAD) cannot run here: onnxruntime-node is missing (npm install in the app folder).');
+      if (kind === 'tdt') {
+        // QVAC has Parakeet on its peer-to-peer network only: from the mirror first (config "modelMirror")
+        await viaMirror(asrSrc, 'speech recognition', onProgress);
+        const P = M.asr.parakeet || {};
+        st.asr = await load('speech recognition', source(asrSrc, 'parakeet'), { threads: P.threads || M.asr.threads || 4, useGpu: P.useGpu === true }, onProgress);
+      } else {
+        const t = tiny();
+        const pack = t.packOf(language);
+        if (!pack) throw new Error(`TinyASR has no model for the language "${language}".`);
+        if (!t.file(pack)) {
+          const stage = 'speech recognition';
+          if (onProgress) onProgress({ stage, progress: 0 });
+          await t.download(pack, (p) => { if (onProgress) onProgress({ stage, ...p }); });
+        }
+        await t.load(pack);
+        st.tinyPack = pack;
+      }
+    } catch (e) {
+      // the chosen model cannot listen here: Whisper does, and the next "Download all models" tries again
+      log(`✖ speech recognition (${ASR_NAMES[kind]}): ${e.message} Listening with ${fb} instead.`);
+      await freeAsr();
+      st.asrKind = 'whisper';
+      await prepareQvacAsr(fb, 'whisper', s, language, onProgress);
+      st.asrFallback = true; st.asrFallbackFor = wantedKey; st.asrWanted = asrSrc;
+      return;
+    }
+    st.asrKey = wantedKey; st.asrSrc = asrSrc; st.asrKind = kind; st.asrLang = language;
+  }
+  /** Parakeet TDT: one segment (16 kHz float) → its text, one transcription at a time (QVAC takes one job per model). */
+  function transcribeSegment(audio) {
+    const pcm = new Int16Array(audio.length);
+    for (let i = 0; i < audio.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(audio[i] * 32767)));
+    const modelId = st.asr;
+    const job = st.asrJobs.then(() => sdk.transcribe({ modelId, audioChunk: Buffer.from(pcm.buffer) }));
+    st.asrJobs = job.then(() => {}, () => {});
+    return job;
   }
 
   /**
@@ -619,15 +832,15 @@ export async function createQvacEngine(config, log) {
         // only Supertonic has preset voices: an interface hides its voice picker otherwise
         voices: st.ttsEngine === 'supertonic' ? (M.tts.voices || SUPERTONIC_VOICES) : [],
         // llm: '' while a farm or a service answers (no local language model loaded)
-        models: { asr: st.asrSrc, llm: st.llm ? st.llmSrc : '', tts: st.ttsSrc },
+        // asr: the model listening (Whisper when the chosen one could not: asrWanted says which)
+        models: { asr: st.asrSrc, llm: st.llm ? st.llmSrc : '', tts: st.ttsSrc, ...(st.asrFallback ? { asrWanted: st.asrWanted } : {}) },
       };
     },
 
     /** voiceOnly: the voice alone (Voice & timing → Listen): never a reload of speech recognition or the language model. */
     async prepare(s, onProgress, { voiceOnly = false } = {}) {
       if (!voiceOnly) {
-        // — speech recognition: Whisper (QVAC's Silero detector cuts the speech), or Parakeet (openParakeet) —
-        const endSilence = clamp(num(s.endSilenceMs, 800), 200, 5000);
+        // — speech recognition: by the model's kind (asrKindOf); Vosk only in its languages —
         let asrSrc = pick(s.localAsr, M.asr);
         let kind = asrKindOf(asrSrc);
         const language = s.language || M.asr.language || 'en';
@@ -637,82 +850,10 @@ export async function createQvacEngine(config, log) {
           st.voskWarned = language;
           asrSrc = String(M.asr.src); kind = asrKindOf(asrSrc);
         }
+        if (kind !== 'tdt' && kind !== 'tinyasr') st.asrFallback = false;
         if (kind === 'vosk') await prepareVosk(asrSrc, voskLang(language), onProgress);
-        else {
-          const gpu = M.asr.useGpu !== false;
-          let asrConfig; let inPlace; let onCpu;
-          if (kind === 'parakeet') {
-            // Measured on 2026-12-14 (TranscribePsy EU, RTX 3050 Ti): with 500 ms windows and 1 s of look-ahead the last
-            // words come 0.6–1.2 s after the speech (2.2–2.8 s with the model's 2 s); 500 ms of look-ahead lost a short
-            // sentence. Its route: the English trunk, or the other languages' adapters ('auto' waits for 20 s of audio).
-            asrConfig = {
-              streaming: true, streamingChunkMs: 500, streamingRightLookaheadMs: 1000, streamingEmitPartials: false,
-              language: /^en\b/.test(language) ? 'en' : 'other', threads: M.asr.threads || 4, prewarm: true, useGpu: gpu,
-            };
-            inPlace = { language: asrConfig.language };
-            onCpu = { ...asrConfig, useGpu: false };
-          } else {
-            asrConfig = {
-              vadModelSrc: vadSource(),
-              audio_format: 's16le',
-              language,
-              strategy: 'greedy',
-              n_threads: M.asr.threads || 4,
-              no_timestamps: true,
-              suppress_blank: true,
-              suppress_nst: true,
-              temperature: 0,
-              vad_params: {
-                threshold: s.startSensitivity === 'low' ? 0.6 : 0.45,
-                min_speech_duration_ms: 250,
-                // a sentence is transcribed after this silence; it stays shorter than the end of turn
-                min_silence_duration_ms: Math.min(s.endSensitivity === 'low' ? 500 : 300, Math.max(150, endSilence - 150)),
-                max_speech_duration_s: 30,
-                speech_pad_ms: 100,
-              },
-              contextParams: { use_gpu: gpu },
-            };
-            inPlace = { language: asrConfig.language, vad_params: asrConfig.vad_params };
-            onCpu = { ...asrConfig, contextParams: { use_gpu: false } };
-          }
-          const asrKey = JSON.stringify([asrSrc, asrConfig]);
-          // The language and the detection (vad_params) change in place: QVAC applies them to the loaded model
-          // (asr-ggml reload(): no new whisper context). Another agent, its sensitivities, the conversation's language
-          // then cost no reload. Only another model, the graphics card or the VAD model need a load.
-          const { language: _language, vad_params: _vad, ...fixed } = asrConfig;
-          const asrBase = JSON.stringify([asrSrc, fixed]);
-          if (asrKey !== st.asrKey) {
-            await asrReleased();                             // the current stream must be released before changing the model
-            let tuned = false;
-            if (st.asr && asrBase === st.asrBase) {
-              try {
-                await sdk.loadModel({ modelId: st.asr, modelType: kind, modelConfig: inPlace });
-                tuned = true;
-                log(`▸ speech recognition: now ${language}, without reloading`);
-              } catch (e) {
-                log(`(speech recognition could not change in place, ${e.message}: it reloads)`);
-              }
-            }
-            if (!tuned) {
-              await freeAsr();                                 // if the load fails, the next prepare loads again
-              try {
-                st.asr = await load('speech recognition', source(asrSrc, kind), asrConfig, onProgress);
-              } catch (e) {
-                // a graphics card already full (4 GB: the language model, Zonos in the window, other apps) cannot take
-                // Whisper ("Failed to initialize Whisper context"): it listens on the processor instead, a little slower
-                if (!gpu) throw new Error(`Speech recognition (${asrSrc}) could not load: ${e.message}`);
-                log(`(speech recognition could not start on the graphics card, ${e.message}: it runs on the processor instead)`);
-                try {
-                  st.asr = await load('speech recognition', source(asrSrc, kind), onCpu, onProgress);
-                } catch (e2) {
-                  throw new Error(`Speech recognition (${asrSrc}) could not load, neither on the graphics card (${e.message}) nor on the processor (${e2.message}). Click Start to try again.`);
-                }
-              }
-              st.asrBase = asrBase;
-            }
-            st.asrKey = asrKey; st.asrSrc = asrSrc; st.asrKind = kind;
-          }
-        }
+        else if (kind === 'tdt' || kind === 'tinyasr') await prepareSegmented(asrSrc, kind, s, language, onProgress);
+        else await prepareQvacAsr(asrSrc, kind, s, language, onProgress);
         // — the language model: none while a farm or a service answers (llm), so its memory is free —
         if (s.llm === 'farm' || s.llm === 'service') {
           await unload(st.llm);
@@ -798,6 +939,14 @@ export async function createQvacEngine(config, log) {
     openAsr(opts, cb) {
       if (st.asrKind === 'parakeet') return openParakeet(opts, cb);
       if (st.asrKind === 'vosk') return openVosk(opts, cb);
+      // Parakeet TDT and TinyASR: VIK's voice detection cuts the speech, each segment is transcribed (engines/segmented-asr.mjs)
+      if (st.asrKind === 'tdt') {
+        return openSegmentedAsr({ vad: vad(), opts, cb, makeRecognizer: () => ({ start() {}, audio() {}, finish: (audio) => transcribeSegment(audio), close() {} }) });
+      }
+      if (st.asrKind === 'tinyasr') {
+        const pack = st.tinyPack; const lang = st.asrLang;
+        return openSegmentedAsr({ vad: vad(), opts, cb, makeRecognizer: (onPartial) => tiny().recognizer(pack, lang, onPartial) });
+      }
       let closed = false;
       let session = null;
       const queued = [];
@@ -961,6 +1110,8 @@ export async function createQvacEngine(config, log) {
       await asrReleased();                               // a recognition stream closing: let it drain first
       await freeAsr();
       for (const id of [st.llm, st.tts, st.embed]) await unload(id);
+      if (st.tiny) { try { await st.tiny.close(); } catch { /* closed */ } }
+      if (st.vad) { try { await st.vad.close(); } catch { /* closed */ } }
       try { await sdk.close(); } catch { /* closed */ }
     },
   };

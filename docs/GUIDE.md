@@ -256,7 +256,7 @@ If nothing comes (10 s with Gemini, 90 s locally), the agent gives up on that tu
 
 ### 5.5 Not understanding
 
-- **Local engine:** when Whisper hears nothing useful (including its phantom phrases such as "Thanks for watching!" or, in French, "Sous-titres réalisés par…"), the `not.understood` event arrives (`On not understood`) and the agent says the **When nothing was understood** (e.g. "Sorry, can you say that again?").
+- **Local engine:** when speech recognition hears nothing useful (including Whisper's phantom phrases such as "Thanks for watching!" or, in French, "Sous-titres réalisés par…"), the `not.understood` event arrives (`On not understood`) and the agent says the **When nothing was understood** (e.g. "Sorry, can you say that again?").
 - **Gemini:** no dedicated event, the model decides. You set its behavior in the `Persona` ("if you didn't understand, ask the person to repeat in one short sentence").
 
 > **Ideas:** visual feedback for "I didn't understand" that doesn't make the person feel at fault; offering choices instead of an open question.
@@ -397,11 +397,16 @@ app/                        the VIK studio (Electron)
   src/farm.mjs              LLM farms (LlmOnLan): found by their UDP beacon or their address
   src/hub.mjs               the hub: the studio (/brain) publishes its events and levels, the clients
                             (/events) follow them and send commands (CONTRACT.md, the clients protocol)
-  src/engines/qvac.mjs      the QVAC adapter: Whisper + Silero (hearing), EmbeddingGemma (deciding), Qwen3…
-                            (writing), Supertonic or Chatterbox (speaking)
+  src/engines/qvac.mjs      the QVAC adapter: Parakeet or Whisper (hearing), EmbeddingGemma (deciding),
+                            Qwen3… (writing), Supertonic or Chatterbox (speaking)
+  src/engines/tinyasr.mjs   TinyASR (hearing, not QVAC): its WebAssembly build (vendor/tinyasr/) on a thread
+  src/engines/vad.mjs, segmenter.mjs, segmented-asr.mjs
+                            VIK's voice detection (Silero VAD) for Parakeet and TinyASR: the speech cut at
+                            each short silence, each piece transcribed
   src/engines/mock.mjs      the simulated engine (no models)
   src/turn/                 Smart Turn: the model (through onnxruntime-node, optional) and its audio features
-  models/                   the Smart Turn v3.2 model (8.7 MB, BSD-2) and its license
+  models/                   the Smart Turn v3.2 model (8.7 MB, BSD-2), Silero VAD v6.3 (2.2 MB, MIT), the
+                            speaker model, and their licenses
   config.json               the models and the choices offered, the decision model's calibration, the defaults
 
 tests/                      the automated tests (npm test), with Smart Turn's Python reference in tests/tools/

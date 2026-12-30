@@ -1,0 +1,9 @@
+TinyASR (Telegram), its WebAssembly builds: the speech recognition engine "TinyASR" (src/engines/tinyasr.mjs).
+
+Source: https://github.com/dkaraush/tinyasr, commit c2e03f26442ab2e4b9e14c3919a85eede2f86d84 (2026-12-29),
+        web/tinyasr-relaxed.wasm and web/tinyasr.wasm, built by its web/build.sh (library version 10)
+  tinyasr-relaxed.wasm  one thread, SIMD128 + relaxed SIMD   SHA-256 02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d
+  tinyasr.wasm          one thread, SIMD128 (the fallback)   SHA-256 feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7
+The models (language packs, *.tzf) are not here: they are downloaded on first use from
+https://huggingface.co/TelegramMessenger/TinyASR (same license), see src/engines/tinyasr.mjs.
+License: Apache License 2.0 (LICENSE, copied from the repository). Copyright the TinyASR authors.

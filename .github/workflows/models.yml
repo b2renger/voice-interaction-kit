@@ -1,4 +1,4 @@
-# Copies the voice models QVAC serves only over its peer-to-peer network (blocked by many school and company
+# Copies the models QVAC serves only over its peer-to-peer network (the voices, and Parakeet, the speech recognition) (blocked by many school and company
 # networks) to this repository's "models" release, where VIK downloads them over HTTPS (config.json "modelMirror").
 # Run it by hand (Actions → Models mirror → Run workflow) after changing the voices in app/config.json.
 # By default it is a trial: the files are only kept as the run's artifact ("voice-models"), to check them and
@@ -40,6 +40,7 @@ jobs:
           curl -fsSL https://huggingface.co/Supertone/supertonic-3/resolve/main/LICENSE -o mirror/LICENSE-supertonic-3.txt
           curl -fsSL https://raw.githubusercontent.com/huggingface/parler-tts/main/LICENSE -o mirror/LICENSE-parler-tts.txt
           curl -fsSL https://raw.githubusercontent.com/resemble-ai/chatterbox/master/LICENSE -o mirror/LICENSE-chatterbox.txt
+          curl -fsSL https://creativecommons.org/licenses/by/4.0/legalcode.txt -o mirror/LICENSE-parakeet-tdt-0.6b-v3-CC-BY-4.0.txt
           ls -l mirror
 
       - name: Keep the files as the run's artifact

@@ -239,7 +239,7 @@ async function offerInstall(fromMenu) {
     type: 'question',
     message: `Download all the models now? (${gb.toFixed(1)} GB, once)`,
     detail: `Missing: ${missing.map((m) => m.stage).join(', ')}.\n\nAfterwards, nothing downloads again, not even when you change the voice, and VIK works without the internet.`
-      + (p2p ? '\n\nThe voices come from QVAC\'s peer-to-peer network, which some networks (schools, companies) block.' : ''),
+      + (p2p ? '\n\nSome of them (the voices, Parakeet) come from QVAC\'s peer-to-peer network, which some networks (schools, companies) block.' : ''),
     buttons: ['Download everything', 'Not now'],
     defaultId: 0,
     cancelId: 1,
@@ -260,7 +260,7 @@ async function offerInstall(fromMenu) {
     message: `${failed.length} model${failed.length > 1 ? 's' : ''} could not be downloaded`,
     detail: `${failed.map((m) => m.stage).join(', ')}. The reason is in Files → Server log.\n\n`
       + (page
-        ? `The voices can also be downloaded by hand from ${page}: put the files in the models folder (Files → Open models folder), then restart VIK. `
+        ? `The voices and Parakeet can also be downloaded by hand from ${page}: put the files in the models folder (Files → Open models folder), then restart VIK. `
           + 'Or copy that folder from a computer that has the models.'
         : failed.some((m) => m.p2pOnly)
           ? 'If this network blocks QVAC\'s peer-to-peer network: connect once to another one (home Wi-Fi, a phone hotspot) and choose Files → Download all models again, '
