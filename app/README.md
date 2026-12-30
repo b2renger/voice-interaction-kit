@@ -4,13 +4,13 @@ A **desktop app** to install on each student's computer. It is the **brain** of 
 
 | role | model | size |
 |---|---|---|
-| hearing | Whisper small (by default), with the Silero speech detector | 264 MB + 1 MB |
+| hearing | Parakeet v3 (by default), with the Silero speech detector (in the app) | 750 MB |
 | deciding | EmbeddingGemma 300M: compares what was said with the agent's patterns and knowledge | 330 MB |
 | writing a reply | Qwen3 1.7B (by default, thinking turned off to reply quickly); or an LLM farm, or a service | 1.06 GB |
 | speaking | Supertonic 3: 31 languages including English and French, voices F1–F5 and M1–M5 | 127 MB |
 | knowing when you have finished (optional) | Smart Turn v3.2 | 8.7 MB, included in the app |
 
-These models run on Tether's [QVAC](https://github.com/tetherto/qvac) SDK (llama.cpp, whisper.cpp, GGML). On first launch the app downloads them (about 1.8 GB) and shows the progress, then offers to download the other voice engine, Chatterbox, once and for all (see "Downloading the models").
+These models run on Tether's [QVAC](https://github.com/tetherto/qvac) SDK (llama.cpp, whisper.cpp, Parakeet, GGML). On first launch the app downloads them (about 2.3 GB) and shows the progress, then offers to download the other voice engine, Chatterbox, once and for all (see "Downloading the models").
 
 ## The studio
 
@@ -118,7 +118,7 @@ npm start            # try the app as is (the models download)
 npm run make         # → out/make/: VIK-Setup.exe (Windows) or VIK.dmg (Mac), plus a .zip
 ```
 
-You need **Node.js 22.17 or later** on the build machine, not on the students' machines. Packaging goes through QVAC's Electron Forge plugin (`@qvac/sdk/electron-forge`); `qvac.config.json` limits the app to the four building blocks it uses (Whisper, llama.cpp completion, llama.cpp embeddings, TTS). The icons (`build/icon.ico`, `build/icon.icns`) are made from `public/logo.svg` by `node scripts/make-icons.mjs`.
+You need **Node.js 22.17 or later** on the build machine, not on the students' machines. Packaging goes through QVAC's Electron Forge plugin (`@qvac/sdk/electron-forge`); `qvac.config.json` limits the app to the five building blocks it uses (Whisper, Parakeet, llama.cpp completion, llama.cpp embeddings, TTS); TinyASR is not QVAC's: its WebAssembly build is in `vendor/tinyasr/`. The icons (`build/icon.ico`, `build/icon.icns`) are made from `public/logo.svg` by `node scripts/make-icons.mjs`.
 
 **QVAC is pinned to exactly version 0.21.0** (in `package.json`): QVAC shipped four releases with breaking changes between August and October 2026. Upgrade between terms only: change the version, run `npm run selftest` on a Windows PC and on a Mac, check the decision model (its score ranges are measured for 0.21, see `models.decide.calibration`), then publish a new release.
 
@@ -140,12 +140,18 @@ npm run server:mock
 
 **Settings → Language model** and **Settings → Hearing and deciding** show what writes and what listens, and offer other models. Each choice gives its size and says whether it is already downloaded; one that isn't downloads the first time you choose it (with a progress bar), then stays on the computer. A change applies at once, even during a conversation. These are **this computer's** choices: an agent does not carry them.
 
-| Speech recognition (listens) | size | |
-|---|---|---|
-| Whisper tiny | 44 MB | the fastest, more mistakes |
-| Whisper base | 82 MB | fast, a few mistakes |
-| **Whisper small** (default) | 264 MB | accurate |
-| Whisper large v3 turbo | 1.6 GB | the most accurate, slow without a graphics card |
+| Speech recognition (listens) | size | words wrong, English / French | |
+|---|---|---|---|
+| **Parakeet v3** (default) | 750 MB | 5.3 % / 5.3 % | the most accurate, and fast; hears the language by itself (25 European languages) |
+| TinyASR | 37 MB per group of languages (112 MB for the kit's 6) | 7.0 % / 8.5 % | light, works without a graphics card; shows the words **as they are spoken** |
+| Whisper tiny | 44 MB | 15.6 % / 44.4 % | the fastest, many mistakes, not for French |
+| Whisper base | 82 MB | 11.7 % / 28.6 % | fast, a few mistakes, poor in French |
+| Whisper small | 264 MB | 7.9 % / 14.5 % | accurate in English, less in French (the default until 3.9) |
+| Whisper large v3 turbo | 1.6 GB | 5.4 % / 6.2 % | accurate, slow without a graphics card |
+
+The words wrong were measured on 150 English and 150 French sentences of the FLEURS test set (read speech, adults), on a Mac M1, with the app's own settings: the whole comparison is in [OPEN_SOURCE_LANDSCAPE.md](../docs/OPEN_SOURCE_LANDSCAPE.md#speech-recognition-measured-december-2026). Children, accents and a noisy room make more mistakes with all of them: try them in the real conditions.
+
+**Three engines.** Whisper detects the voice itself, inside QVAC. Parakeet (NVIDIA, CC BY 4.0, through QVAC) and TinyASR (Telegram, Apache-2.0, a WebAssembly build that runs in the app) don't: VIK detects the voice with Silero VAD (`models/silero-vad-v6.3.onnx`, run by `onnxruntime-node`), cuts the speech at each short silence, and has each piece transcribed. The settings below (sensitivities, end-of-turn silence) mean the same for all three. TinyASR also sends the words of the sentence being spoken: Talk shows them as they come (`user.partial`), and so can a client. If Parakeet or TinyASR cannot listen (`onnxruntime-node` missing, a model that cannot download), **Whisper small listens instead**, the server log says why, and **Files → Download all models** tries again.
 
 | Language model (writes the replies) | size | |
 |---|---|---|
@@ -184,7 +190,9 @@ Good to know:
 
 **Download everything once.** When the app is ready, it offers to download all the models it does not have yet, the three voices and the decision model included (about 4 GB, once): click **Download everything**. It is also in the menu **Files → Download all models**. Afterwards, nothing downloads again, and the app works without the internet.
 
-Whisper, Silero, Qwen and EmbeddingGemma come straight from **Hugging Face** over HTTPS (`"download": "http"`, the default), which works on most networks. The voices (Supertonic, Chatterbox) only exist in QVAC's registry, which downloads **peer to peer** (Hyperswarm), and many school networks block this. So VIK gets the voices from a **mirror** over HTTPS first: the [`models` release](https://github.com/b2renger/voice-interaction-kit/releases/tag/models) of this repository (`"modelMirror"` in `config.json`). Each file must have the size and SHA-256 of QVAC's catalogue, or it is refused; if the mirror fails, QVAC's peer-to-peer network is tried, and a download that receives nothing for 90 seconds is given up. While a model loads, the banner shows a progress bar; "waiting for data" that keeps counting means the network is blocking the download.
+Whisper, Silero, Qwen, EmbeddingGemma and TinyASR come straight from **Hugging Face** over HTTPS (`"download": "http"`, the default), which works on most networks. The voices (Supertonic, Chatterbox) and Parakeet only exist in QVAC's registry, which downloads **peer to peer** (Hyperswarm), and many school networks block this. So VIK gets them from a **mirror** over HTTPS first: the [`models` release](https://github.com/b2renger/voice-interaction-kit/releases/tag/models) of this repository (`"modelMirror"` in `config.json`). Each file must have the size and SHA-256 of QVAC's catalogue, or it is refused; if the mirror fails, QVAC's peer-to-peer network is tried, and a download that receives nothing for 90 seconds is given up. While a model loads, the banner shows a progress bar; "waiting for data" that keeps counting means the network is blocking the download.
+
+TinyASR's models are files of their own (`tinyasr-en-ru-uk.tzf`, `tinyasr-fr-de.tzf`, `tinyasr-en-es-it-pt.tzf`, about 37 MB each, their SHA-256 checked): **Download all models** fetches all three when TinyASR is chosen; otherwise the model of the conversation's language downloads the first time. `models.asr.tinyasr.url` can point at another copy of TinyASR's `models/` folder (the `.tzf.gz` files). On a Mac, Parakeet downloaded through QVAC brings a Core ML encoder (450 MB more, kept in `sets/`), which makes it about five times faster there; from the mirror, it runs without it, still twice as fast as Whisper small.
 
 **By hand** (a classroom without internet, a USB key): download the voice files from the `models` release and put them in the models folder (**Files → Open models folder**, i.e. `~/.qvac/models`), under their own names; or copy that whole folder from a computer that has the models. VIK finds any file of the right size whose name is the catalogue's file name, alone or after a prefix (`<hash>_` for QVAC's downloads, `mirror_` for the mirror's).
 
@@ -198,7 +206,8 @@ The menu **Files → Open settings folder** creates a personal `config.json`, wh
 
 ```json
 "models": {
-  "asr": { "src": "WHISPER_SMALL_Q8_0", "vad": "VAD_SILERO_5_1_2", "useGpu": true, "choices": [ … ] },
+  "asr": { "src": "PARAKEET_TDT_0_6B_V3_Q8_0", "fallback": "WHISPER_SMALL_Q8_0", "vad": "VAD_SILERO_5_1_2", "vadModel": "models/silero-vad-v6.3.onnx",
+           "useGpu": true, "parakeet": { "useGpu": false }, "tinyasr": { "url": "" }, "choices": [ … ] },
   "llm": { "src": "QWEN3_1_7B_INST_Q4", "ctxSize": 4096, "maxTokens": 320, "thinking": false, "choices": [ … ] },
   "decide": { "src": "EMBEDDINGGEMMA_300M_Q8_0", "calibration": { "similar": [0.55, 0.95], "search": [0.35, 0.7] } },
   "tts": {
@@ -209,13 +218,14 @@ The menu **Files → Open settings folder** creates a personal `config.json`, wh
 "turn": { "smartTurn": { "model": "models/smart-turn-v3.2-cpu.onnx", "threshold": 0.5, "threads": 1 } }
 ```
 
-`decide.calibration` is the decision model's measured range of cosines, for two sentences (`similar`) and for a sentence against an entry (`search`): change it only with another embedding model. A few optional keys: `parler.seed`, `parler.useGpu`, `chatterbox.useGpu` (by default Chatterbox uses the graphics card on a Mac only: on Windows, next to the other models it filled a 4 GB card and crashed QVAC's worker; `true` is for a large card), and a `mock` section for the simulated engine (`llmDelayMs`: a slower reply, to try fillers; `shortText`: what a short sound is heard as).
+In `asr`: `fallback` is the Whisper that listens when Parakeet or TinyASR cannot; `vad` is Whisper's speech detector (QVAC's), `vadModel` VIK's own (Parakeet, TinyASR); `useGpu` is Whisper's graphics card, `parakeet.useGpu` Parakeet's (off by default: the language model needs the card more, and on a Mac Parakeet uses Core ML anyway); `tinyasr.url` another copy of TinyASR's models (`""` = Hugging Face). `decide.calibration` is the decision model's measured range of cosines, for two sentences (`similar`) and for a sentence against an entry (`search`): change it only with another embedding model. A few optional keys: `parler.seed`, `parler.useGpu`, `chatterbox.useGpu` (by default Chatterbox uses the graphics card on a Mac only: on Windows, next to the other models it filled a 4 GB card and crashed QVAC's worker; `true` is for a large card), and a `mock` section for the simulated engine (`llmDelayMs`: a slower reply, to try fillers; `shortText`: what a short sound is heard as).
 
 | if… | try |
 |---|---|
-| the machine is modest (8 GB, no graphics card) | Whisper base and Qwen3 0.6B in Settings, or an LLM farm |
+| the machine is modest (8 GB, no graphics card) | TinyASR and Qwen3 0.6B in Settings, or an LLM farm |
 | you want better replies | Qwen3 4B, an LLM farm, or a service |
-| you only speak French | `WHISPER_FRENCH_BASE_Q8_0` (Whisper fine-tuned for French; peer to peer only): add it to `models.asr.choices` |
+| you only speak French | Parakeet (the default) or TinyASR: both make about half the mistakes of Whisper small in French |
+| you want to show the words while someone speaks | TinyASR: `user.partial` comes as the words are recognized |
 | the voice needs to come out faster | `"steps": 3` (slightly lower quality) |
 | you want the voice as a continuous stream | `"mode": "stream"` (by default, `"sentence"` says one sentence at a time) |
 | Smart Turn ends turns too early, or too late | `"threshold"` in `turn.smartTurn`: higher = it needs to be surer that you have finished |
@@ -228,7 +238,7 @@ A change in `config.json` takes effect when you restart the app.
 |---|---|
 | Confidence (Interactions) | the score (0–1) a pattern needs to fire. 50 % by default |
 | Speech recognition, Language model (Settings) | reloaded when they change |
-| End-of-turn silence | silence after which Whisper declares the end of the turn. With Smart Turn, it becomes the longest wait |
+| End-of-turn silence | silence after which the speech detector declares the end of the turn. With Smart Turn, it becomes the longest wait |
 | End of turn | "silence only", or "silence and the Smart Turn model" (see below) |
 | Start-of-speech sensitivity | Silero detector threshold (0.45 for "high", 0.6 for "low") |
 | End-of-speech sensitivity | silence that splits a sentence (300 or 500 ms) |
@@ -238,7 +248,7 @@ A change in `config.json` takes effect when you restart the app.
 | Away after, said once when the person stays silent | after this much silence while listening, the `user.away` event; the line is said as written, once |
 | Extra delay before replying | wait added before deciding and replying |
 | Filler lines, Say a filler after | if the reply's voice hasn't started this long after the end of your turn, one filler is said, then the reply follows |
-| When nothing was understood | said when Whisper hears nothing useful, including its phantom phrases ("Thanks for watching!") |
+| When nothing was understood | said when speech recognition hears nothing useful, including Whisper's phantom phrases ("Thanks for watching!") |
 | Can show choices and a mood by itself | the language model writes `[[choices: A \| B]]` and `[[mood: happy]]`: they become buttons and a mood, never read aloud. Patterns can also show choices and set a mood |
 | Voice engine, voice, speed, language | the voice is reloaded (one or two seconds; the first use of Chatterbox downloads it) |
 

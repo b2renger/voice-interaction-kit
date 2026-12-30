@@ -12,6 +12,9 @@ import { pathToFileURL } from 'node:url';
 import { ROOT, check, summary, sleep, until } from './helpers.mjs';
 
 const mode = process.argv[2] === 'fake-qvac' ? 'fake-qvac' : 'mock';
+// fake-qvac: the default speech recognition (Parakeet: VIK's voice detection, VIK_VAD_FAKE=energy, then QVAC's
+// transcribe), or "fake-qvac whisper": Whisper (QVAC's own stream)
+const asr = mode === 'fake-qvac' && process.argv[3] === 'whisper' ? 'whisper' : 'parakeet';
 const PORT = 19300 + Math.floor(Math.random() * 600);
 const report = join(tmpdir(), `fake-qvac-report-${PORT}.json`);
 const serverLog = [];
@@ -26,6 +29,7 @@ function startServer(port, { env: extraEnv = {}, engine = mode, cwd, config } = 
   if (engine === 'mock') args.push('--mock');
   else {
     env.QVAC_SDK = pathToFileURL(join(ROOT, 'tests', 'fake-qvac-sdk.mjs')).href; env.FAKE_QVAC_REPORT = report;
+    env.VIK_VAD_FAKE ||= 'energy';                    // VIK's voice detection without onnxruntime (the level of the sound)
     // no voices' mirror (on GitHub): the tests never download anything. config.json equals the defaults otherwise.
     if (!config) { cwd = mkdtempSync(join(tmpdir(), 'vik-config-')); writeFileSync(join(cwd, 'config.json'), '{ "modelMirror": "" }'); config = 'config.json'; }
   }
@@ -61,7 +65,7 @@ async function connect(port) {
 }
 
 const srv = startServer(PORT);
-console.log(`— engine: ${mode} —`);
+console.log(`— engine: ${mode}${mode === 'fake-qvac' ? ` (${asr})` : ''} —`);
 
 const health = await healthy(PORT);
 check(health && health.engine === (mode === 'mock' ? 'mock' : 'qvac'), 'the server starts and loads its models', health);
@@ -69,7 +73,7 @@ check(health && health.engine === (mode === 'mock' ? 'mock' : 'qvac'), 'the serv
 const main = await connect(PORT);
 const { msgs, audio, ws, send, has, waitFor } = main;
 
-send({ type: 'start', settings: { name: 'Test', persona: 'You are a test robot.', language: 'en', localVoice: 'F1', endSilenceMs: 600, uiTools: true, greeting: '' } });
+send({ type: 'start', settings: { name: 'Test', persona: 'You are a test robot.', language: 'en', localVoice: 'F1', endSilenceMs: 600, uiTools: true, greeting: '', ...(asr === 'whisper' ? { localAsr: 'WHISPER_SMALL_Q8_0' } : {}) } });
 check(await waitFor('ready'), 'start → ready');
 const ready = has('ready');
 check(Array.isArray(ready.voices) && ready.voices.includes('F1'), 'ready: the list of voices', ready.voices);
@@ -364,19 +368,32 @@ if (mode === 'fake-qvac') {
   if (rep) {
     check(rep.problems.length === 0, 'the adapter calls the SDK with the right options', rep.problems);
     const loads = rep.calls.filter((c) => c.fn === 'loadModel');
-    check(loads.some((c) => c.modelType === 'whisper') && loads.some((c) => c.modelType === 'llm') && loads.some((c) => c.modelType === 'tts'), 'the three models are loaded');
+    const asrType = asr === 'whisper' ? 'whisper' : 'parakeet-transcription';
+    check(loads.some((c) => c.modelType === asrType) && loads.some((c) => c.modelType === 'llm') && loads.some((c) => c.modelType === 'tts'), `the three models are loaded (speech recognition: ${asr})`);
+    // (with Whisper chosen, the server's warm-up has loaded the default, Parakeet, before the conversation chose)
+    if (asr === 'parakeet') check(loads.filter((c) => c.modelType === 'whisper').length === 0, 'and no Whisper');
     check(loads.filter((c) => c.modelType === 'tts').some((c) => c.modelConfig.voice === 'M2'), 'changing the voice reloads the voice (M2)');
-    const whisper = loads.find((c) => c.modelType === 'whisper');
-    const hf = /^https:\/\/huggingface\.co\/.*\/resolve\//;
-    check(hf.test(whisper.src) && hf.test(whisper.modelConfig.vadModelSrc), 'download: Whisper and Silero straight from Hugging Face (default "http")', whisper);
+    if (asr === 'whisper') {
+      const whisper = loads.find((c) => c.modelType === 'whisper');
+      const hf = /^https:\/\/huggingface\.co\/.*\/resolve\//;
+      check(hf.test(whisper.src) && hf.test(whisper.modelConfig.vadModelSrc), 'download: Whisper and Silero straight from Hugging Face (default "http")', whisper);
+    } else {
+      const pk = loads.find((c) => c.modelType === 'parakeet-transcription');
+      check(pk.src === 'PARAKEET_TDT_0_6B_V3_Q8_0' && pk.modelConfig.maxThreads === 4 && pk.modelConfig.useGPU === false, 'Parakeet: from the QVAC registry (no mirror here), 4 threads, on the processor', pk);
+      check(!rep.calls.some((c) => c.fn === 'transcribeStream') && rep.calls.filter((c) => c.fn === 'transcribe').length >= 2,
+        'Parakeet: no QVAC stream, one transcription per spoken segment', rep.calls.filter((c) => /^transcribe/.test(c.fn)).length);
+      check(loads.filter((c) => c.modelType === 'parakeet-transcription').length === 1, 'Parakeet: loaded once (the sensitivity goes to VIK\'s voice detection, no reload)');
+    }
     check(loads.find((c) => c.modelType === 'tts').src === 'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0', 'download: Supertonic (s3) from the QVAC registry');
     check(loads.find((c) => c.modelType === 'llm').modelConfig.reasoning_budget === 0, 'Qwen3: reasoning off (reasoning_budget 0)');
     check(rep.calls.some((c) => c.fn === 'cancel'), 'interrupting cancels the generation (cancel)');
     check(rep.calls.some((c) => c.fn === 'completion' && c.history.some((h) => h.role === 'assistant' && h.content === 'Are you still there?')),
       '{type:"say"}: the line is in the history, as the agent\'s message');
     check(rep.calls.filter((c) => c.fn === 'completion').every((c) => c.history[0].content.includes('test robot')), 'the persona is in the system prompt');
-    const streams = rep.calls.filter((c) => c.fn === 'transcribeStream');
-    check(streams.length >= 2 && streams[streams.length - 1].o.endOfTurnSilenceMs === 900, 'the end silence reopens a recognition stream (900 ms)', streams.map((c) => c.o.endOfTurnSilenceMs));
+    if (asr === 'whisper') {
+      const streams = rep.calls.filter((c) => c.fn === 'transcribeStream');
+      check(streams.length >= 2 && streams[streams.length - 1].o.endOfTurnSilenceMs === 900, 'the end silence reopens a recognition stream (900 ms)', streams.map((c) => c.o.endOfTurnSilenceMs));
+    }
     // the voice engines
     const ttsLoads = loads.filter((c) => c.modelType === 'tts');
     const ttsCalls = rep.calls.filter((c) => c.fn === 'textToSpeech');
@@ -388,8 +405,10 @@ if (mode === 'fake-qvac') {
     check(cbLoad && typeof cbLoad.modelConfig.referenceAudioSrc === 'string' && cbLoad.modelConfig.referenceAudioSrc.replace(/\\/g, '/').endsWith('museum-guide/voices/lea.wav'),
       'Chatterbox: a cloned voice loads with the agent\'s recording (referenceAudioSrc)', cbLoad && cbLoad.modelConfig.referenceAudioSrc);
     check(ttsCalls.every((c) => c.voice === undefined && c.description === undefined), 'no voice request carries a description or a template voice (Parler fields)');
-    const whisperLoads = loads.filter((c) => c.modelType === 'whisper');
-    check(whisperLoads.length === 2 && whisperLoads[1].modelConfig.vad_params.min_silence_duration_ms === 500, 'the end sensitivity reloads whisper (new detection), only once', whisperLoads.map((c) => c.modelConfig.vad_params.min_silence_duration_ms));
+    if (asr === 'whisper') {
+      const whisperLoads = loads.filter((c) => c.modelType === 'whisper');
+      check(whisperLoads.length === 2 && whisperLoads[1].modelConfig.vad_params.min_silence_duration_ms === 500, 'the end sensitivity reloads whisper (new detection), only once', whisperLoads.map((c) => c.modelConfig.vad_params.min_silence_duration_ms));
+    }
     unlinkSync(report);
   }
 }

@@ -27,6 +27,10 @@ writeFileSync(join(dir, 'fedcba9876543210_supertonic3-q8_0.gguf'), Buffer.alloc(
 const { loadConfig } = await import(pathToFileURL(join(ROOT, 'app', 'src', 'config.mjs')).href);
 const { createQvacEngine, hideWorkerConsole, bigVoiceOnGpu } = await import(pathToFileURL(join(ROOT, 'app', 'src', 'engines', 'qvac.mjs')).href);
 const config = loadConfig(join(home, 'none.json'));
+check(config.models.asr.src === 'PARAKEET_TDT_0_6B_V3_Q8_0' && config.models.asr.fallback === 'WHISPER_SMALL_Q8_0', 'speech recognition: Parakeet by default, Whisper small when it cannot listen', config.models.asr);
+// Whisper as the default in the checks below, which are about QVAC's files (found by name and size, downloaded,
+// mirrored); Parakeet and TinyASR have their own part ("Parakeet and TinyASR"), with the defaults as they are
+config.models.asr.src = 'WHISPER_SMALL_Q8_0';
 const MIRROR = 'https://github.com/b2renger/voice-interaction-kit/releases/download/models/';
 check(config.modelMirror === MIRROR && JSON.parse(readFileSync(join(ROOT, 'app', 'config.json'), 'utf8')).modelMirror === MIRROR,
   'the voices\' mirror: the "models" release, in the defaults and in config.json', config.modelMirror);
@@ -200,8 +204,11 @@ delete process.env.FAKE_P2P;
 // — the models offered in the window (config.json "choices") —
 const offer = engine.choices();
 const small = offer.asr.find((c) => c.src === 'WHISPER_SMALL_Q8_0');
-check(offer.asr.length === 4 && offer.llm.length === 5 && small.default && small.here === true && small.size === fake.WHISPER_SMALL_Q8_0.expectedSize,
-  'choices: 4 speech recognitions and 5 language models; Whisper small is the default, on this computer, with its size', offer.asr);
+check(offer.asr.length === 6 && offer.llm.length === 5 && small.default && small.here === true && small.size === fake.WHISPER_SMALL_Q8_0.expectedSize,
+  'choices: 6 speech recognitions and 5 language models; Whisper small is the default here, on this computer, with its size', offer.asr);
+const tinyOffer = offer.asr.find((c) => c.src === 'TINYASR');
+check(offer.asr.map((c) => c.src.split('_')[0]).join() === 'PARAKEET,TINYASR,WHISPER,WHISPER,WHISPER,WHISPER' && tinyOffer.here === false && tinyOffer.size > 100e6 && !tinyOffer.p2pOnly,
+  'choices: Parakeet, TinyASR (its 3 models to download: every language of the kit), then the 4 Whispers', offer.asr.map((c) => [c.src, c.size, c.here]));
 check(offer.llm.filter((c) => c.default).map((c) => c.src).join() === 'QWEN3_1_7B_INST_Q4' && offer.llm.every((c) => c.here === false && c.size > 0 && !c.p2pOnly && /—/.test(c.label)),
   'choices: the others are to download (over HTTPS), with a size and a label', offer.llm);
 const llmLoads = () => fake.calls.filter((c) => c.fn === 'loadModel' && c.modelType === 'llm');
@@ -244,6 +251,110 @@ check(!fullGpu && asrLoads().length === n + 1 && asrLoads()[n].modelConfig.conte
 n = asrLoads().length;
 await engine.prepare({ ...config.defaults, language: 'fr' }, () => {});
 check(asrLoads().length === n, '… and the same settings again load nothing more');
+// — Parakeet and TinyASR (the defaults as they are: Parakeet listens) —
+{
+  const { downloadPack } = await import(pathToFileURL(join(ROOT, 'app', 'src', 'engines', 'tinyasr.mjs')).href);
+  const base = loadConfig(join(home, 'none.json'));
+  base.modelMirror = '';
+  const pkLoads = () => fake.calls.filter((c) => c.fn === 'loadModel' && c.modelType === 'parakeet-transcription');
+  // QVAC keeps a model downloaded as a set (Parakeet, with its Core ML encoder on a Mac) in sets/<hash>/<file name>
+  mkdirSync(join(dir, 'sets', '613e0886c3f2e0f2'), { recursive: true });
+  const pkFile = join(dir, 'sets', '613e0886c3f2e0f2', 'parakeet-tdt-0.6b-v3.q8_0.gguf');
+  writeFileSync(pkFile, Buffer.alloc(fake.PARAKEET_TDT_0_6B_V3_Q8_0.expectedSize));
+
+  // no voice detection here (onnxruntime-node missing): Whisper listens instead, and says why
+  process.env.VIK_VAD_FAKE = 'missing';
+  const plogs = [];
+  const e1 = await createQvacEngine(base, (m) => plogs.push(m));
+  const list1 = e1.models();
+  check(list1.find((x) => x.stage === 'speech recognition').name === 'PARAKEET_TDT_0_6B_V3_Q8_0' && list1.find((x) => x.name === 'PARAKEET_TDT_0_6B_V3_Q8_0').file === pkFile
+    && !list1.some((x) => x.stage === 'voice detection'),
+  'Parakeet: found in QVAC\'s sets folder; no QVAC voice detection to download (VIK brings its own)', list1.map((x) => [x.name, x.file]));
+  let n = pkLoads().length;
+  await e1.prepare({ ...base.defaults }, () => {});
+  check(pkLoads().length === n && e1.info().models.asr === 'WHISPER_SMALL_Q8_0' && e1.info().models.asrWanted === 'PARAKEET_TDT_0_6B_V3_Q8_0'
+    && plogs.some((l) => /speech recognition \(Parakeet\): VIK's voice detection .* onnxruntime-node is missing.* Listening with WHISPER_SMALL_Q8_0 instead/.test(l)),
+  'no voice detection (onnxruntime-node missing): Whisper small listens instead of Parakeet, and the log says why', { info: e1.info().models, logs: plogs.slice(-3) });
+  check(e1.models().some((x) => x.name === 'PARAKEET_TDT_0_6B_V3_Q8_0'), '... "Download all models" still means Parakeet (the model chosen)');
+  const wl = fake.calls.filter((c) => c.fn === 'loadModel' && c.modelType === 'whisper').length;
+  await e1.prepare({ ...base.defaults }, () => {});
+  check(fake.calls.filter((c) => c.fn === 'loadModel' && c.modelType === 'whisper').length === wl, '... and the next conversations do not try again (nothing loads)');
+  await e1.prepare({ ...base.defaults, endSensitivity: 'low' }, () => {});
+  const wl2 = fake.calls.filter((c) => c.fn === 'loadModel' && c.modelType === 'whisper');
+  check(wl2.length === wl + 1 && wl2[wl2.length - 1].modelConfig.vad_params.min_silence_duration_ms === 500, '... the Whisper listening instead follows the sensitivity', wl2.length - wl);
+  await e1.close();
+
+  // with it: Parakeet loads from that file, on the processor, and transcribes each spoken segment
+  process.env.VIK_VAD_FAKE = 'energy';
+  const e2 = await createQvacEngine(base, (m) => plogs.push(m));
+  n = pkLoads().length;
+  await e2.prepare({ ...base.defaults }, () => {});
+  const pk = pkLoads()[n];
+  check(pk && pk.src === pkFile && pk.modelConfig.maxThreads === 4 && pk.modelConfig.useGPU === false && e2.info().models.asr === 'PARAKEET_TDT_0_6B_V3_Q8_0' && !e2.info().models.asrWanted,
+    'Parakeet: loads from its file (no network), 4 threads, on the processor', pk);
+  await e2.prepare({ ...base.defaults, endSensitivity: 'low', startSensitivity: 'low' }, () => {});
+  check(pkLoads().length === n + 1, '... the sensitivity does not reload it (it goes to VIK\'s voice detection)');
+  const ev = [];
+  const at0 = Date.now();
+  const stream = e2.openAsr({ endSilenceMs: 600 }, {
+    onVad: (v) => ev.push(['vad', v]), onText: (t, i) => ev.push(['text', t, !!(i && i.segment)]), onPartial: (t) => ev.push(['partial', t]),
+    onEndOfTurn: () => ev.push(['eot']), onError: (x) => ev.push(['error', x.message]),
+  });
+  const tone = (sec, level) => { const b = Buffer.alloc(Math.round(sec * 16000) * 2); for (let k = 0; k < b.length / 2; k++) b.writeInt16LE(Math.round(level * 32767 * Math.sin(2 * Math.PI * 180 * k / 16000)), k * 2); return b; };
+  for (const [sec, lv] of [[1, 0.3], [1.2, 0.001], [0.5, 0.3], [1.2, 0.001]]) { const b = tone(sec, lv); for (let i = 0; i < b.length; i += 3200) stream.write(b.subarray(i, i + 3200)); }
+  await stream.settled();
+  stream.close();
+  const texts = ev.filter((x) => x[0] === 'text');
+  // (the audio goes in faster than real time: the texts may come after both segments, in order; the conversation
+  // waits for a segment's text after its end of turn)
+  check(ev.filter((x) => x[0] !== 'text').map((x) => x.join(':')).join() === 'vad:true,vad:false,eot,vad:true,vad:false,eot',
+    'Parakeet\'s stream: speech → vad true, the segment ends → vad false, then the end of turn (twice)', ev);
+  check(texts.length === 2 && texts.every((x) => x[2]) && /Sentence 1 heard by the fake parakeet/.test(texts[0][1]) && Date.now() - at0 < 5000,
+    '... one transcription per segment, each text marked as the segment\'s', texts);
+  await e2.close();
+
+  // TinyASR: its models from Hugging Face (here: a server that has none of them)
+  const asked = [];
+  const server = createServer((req, res) => { asked.push(req.url); res.writeHead(404); res.end(); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const tcfg = loadConfig(join(home, 'none.json'));
+  tcfg.modelMirror = '';
+  tcfg.models.asr.tinyasr = { url: `http://127.0.0.1:${server.address().port}/tinyasr` };
+  const e3 = await createQvacEngine(tcfg, (m) => plogs.push(m));
+  await e3.prepare({ ...tcfg.defaults, localAsr: 'TINYASR', language: 'fr' }, () => {});
+  check(asked.join() === '/tinyasr/fr-de.tzf.gz' && e3.info().models.asr === 'WHISPER_SMALL_Q8_0' && e3.info().models.asrWanted === 'TINYASR'
+    && plogs.some((l) => /speech recognition \(TinyASR\): HTTP 404 .* Listening with WHISPER_SMALL_Q8_0 instead/.test(l)),
+  'TinyASR in French: its French-German model is asked for; it cannot download, so Whisper listens instead', { asked, info: e3.info().models });
+  const tl = e3.models().filter((x) => x.tinyasr);
+  check(tl.map((x) => x.tinyasr).join() === 'en-ru-uk,fr-de,en-es-it-pt' && tl.every((x) => !x.file && x.size > 36e6 && !x.p2pOnly) && !e3.models().some((x) => /^(PARAKEET|WHISPER)/.test(x.name) || x.stage === 'voice detection'),
+    'TinyASR: "Download all models" means its 3 models (every language of the kit), and no QVAC recognition', e3.models().map((x) => x.name));
+  asked.length = 0;
+  const failedT = await e3.install(() => {}, 1);
+  check(failedT.filter((x) => x.tinyasr).length === 3 && asked.length === 3, '... which a server without them fails for, each reported', failedT.map((x) => x.name));
+  await e3.close();
+  server.close();
+
+  // downloadPack: a .tzf.gz uncompressed on the way, its size and SHA-256 checked (nothing kept otherwise)
+  const { gzipSync } = await import('node:zlib');
+  const body = Buffer.from('TZF7 a tiny model, for the test '.repeat(100));
+  const gz = gzipSync(body);
+  const badGz = gzipSync(Buffer.alloc(body.length, 1));
+  const srv2 = createServer((req, res) => { const b = req.url.endsWith('bad.tzf.gz') ? badGz : gz; res.writeHead(200, { 'content-length': b.length }); res.end(b); });
+  await new Promise((r) => srv2.listen(0, '127.0.0.1', r));
+  const u = `http://127.0.0.1:${srv2.address().port}/`;
+  const meta = { size: body.length, gzSize: gz.length, sha256: createHash('sha256').update(body).digest('hex') };
+  const dest = join(dir, 'tinyasr-test.tzf');
+  const prog = [];
+  const got = await downloadPack(`${u}ok.tzf.gz`, dest, meta, (p) => prog.push(p.progress));
+  check(got === dest && readFileSync(dest).equals(body) && prog[prog.length - 1] === 100, 'TinyASR\'s download: uncompressed on the way, checked, kept', prog);
+  rmSync(dest);
+  const bad = await downloadPack(`${u}bad.tzf.gz`, dest, meta).catch((x) => x.message);
+  check(/SHA-256 differs/.test(bad) && !readdirSync(dir).some((f) => /^tinyasr-test/.test(f)), '... a wrong file is refused, and nothing is kept (nor a .part)', bad);
+  srv2.close();
+  delete process.env.VIK_VAD_FAKE;
+  rmSync(join(dir, 'sets'), { recursive: true, force: true });
+}
+
 // — the server: a warm-up that fails (the voice cannot download) is not final —
 delete process.env.FAKE_P2P;
 process.env.FAKE_LOAD_FAIL = 'tts';

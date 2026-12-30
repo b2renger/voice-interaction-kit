@@ -14,6 +14,8 @@ const SUITES = [
   { name: 'test-text', args: ['tests/test-text.mjs'] },
   { name: 'test-protocol', args: ['tests/test-protocol.mjs'] },
   { name: 'test-protocol fake-qvac', args: ['tests/test-protocol.mjs', 'fake-qvac'] },
+  { name: 'test-protocol fake-qvac whisper', args: ['tests/test-protocol.mjs', 'fake-qvac', 'whisper'] },
+  { name: 'test-asr', args: ['tests/test-asr.mjs'] },
   { name: 'test-agents', args: ['tests/test-agents.mjs'] },
   { name: 'test-decide', args: ['tests/test-decide.mjs'] },
   { name: 'test-session', args: ['tests/test-session.mjs'] },

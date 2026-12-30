@@ -24,6 +24,11 @@ export const TTS_S3GEN_MULTILINGUAL_CHATTERBOX_Q4_0 = entry('TTS_S3GEN_MULTILING
 export const WHISPER_TINY_Q8_0 = entry('WHISPER_TINY_Q8_0', 'hf', 'ggerganov/whisper.cpp/resolve/x/ggml-tiny-q8_0.bin');
 export const WHISPER_BASE_Q8_0 = entry('WHISPER_BASE_Q8_0', 'hf', 'ggerganov/whisper.cpp/resolve/x/ggml-base-q8_0.bin');
 export const WHISPER_LARGE_V3_TURBO = entry('WHISPER_LARGE_V3_TURBO', 'hf', 'ggerganov/whisper.cpp/resolve/x/ggml-large-v3-turbo.bin');
+// Parakeet (the default speech recognition): like QVAC 0.21's, on its peer-to-peer registry only (s3)
+export const PARAKEET_TDT_0_6B_V3_Q8_0 = entry('PARAKEET_TDT_0_6B_V3_Q8_0', 's3', 'qvac_models_compiled/ggml/parakeet/x/parakeet-tdt-0.6b-v3.q8_0.gguf');
+// QVAC 0.21's parakeetLoadConfigSchema (schemas/transcription-config.ts): STRICT, an unknown key is refused
+const PARAKEET_LOAD_KEYS = ['maxThreads', 'useGPU', 'sampleRate', 'channels', 'captionEnabled', 'timestampsEnabled', 'seed', 'streaming', 'streamingChunkMs',
+  'streamingHistoryMs', 'streamingEmitPartials', 'streamingEnergyVad', 'streamingLeftContextMs', 'streamingRightLookaheadMs'];
 export const QWEN3_600M_INST_Q4 = entry('QWEN3_600M_INST_Q4', 'hf', 'unsloth/Qwen3-0.6B-GGUF/blob/x/Qwen3-0.6B-Q4_0.gguf');
 export const LLAMA_3_2_1B_INST_Q4_0 = entry('LLAMA_3_2_1B_INST_Q4_0', 'hf', 'unsloth/Llama-3.2-1B-Instruct-GGUF/blob/x/Llama-3.2-1B-Instruct-Q4_0.gguf');
 export const QWEN3_4B_Q4_K_M = entry('QWEN3_4B_Q4_K_M', 'hf', 'unsloth/Qwen3-4B-GGUF/resolve/x/Qwen3-4B-Q4_K_M.gguf');
@@ -64,7 +69,12 @@ export async function loadModel(o) {
     modelConfig: { ...mc, ...(mc.s3genModelSrc ? { s3genModelSrc: srcName(mc.s3genModelSrc) } : {}) },
   });
   need(o.modelSrc, 'loadModel without modelSrc');
-  need(['whisper', 'llm', 'tts', 'embeddings'].includes(o.modelType), `unexpected modelType: ${o.modelType}`);
+  need(['whisper', 'parakeet-transcription', 'llm', 'tts', 'embeddings'].includes(o.modelType), `unexpected modelType: ${o.modelType}`);
+  if (o.modelType === 'parakeet-transcription') {
+    const unknown = Object.keys(o.modelConfig || {}).filter((k) => !PARAKEET_LOAD_KEYS.includes(k));
+    need(!unknown.length, `parakeet: keys refused by the strict load schema: ${unknown.join(', ')}`);
+    need(!/WHISPER/.test(srcName(o.modelSrc) || ''), 'parakeet: a Whisper model loaded as Parakeet');
+  }
   if (o.modelType === 'embeddings') need(Object.keys(o.modelConfig || {}).every((k) => ['gpuLayers', 'device', 'batchSize', 'pooling', 'attention', 'embdNormalize'].includes(k)), 'embeddings: unknown modelConfig keys');
   const c = o.modelConfig || {};
   if (o.modelType === 'whisper') {
@@ -228,6 +238,29 @@ export async function transcribeStream(o) {
     destroy() { q.end(); releaseOnce(); },
     [Symbol.asyncIterator]() { return q[Symbol.asyncIterator](); },
   };
+}
+
+/**
+ * transcribe({modelId, audioChunk}): Parakeet on one segment (16-bit PCM, 16 kHz, mono), the whole text at once, like
+ * QVAC 0.21: a promise with requestId and stats. One job at a time per model. Its marker for no speech:
+ * "[No speech detected]" (when the segment's level stays under 0.03).
+ */
+export function transcribe(o) {
+  const m = models.get(o.modelId);
+  const buf = o.audioChunk;
+  calls.push({ fn: 'transcribe', bytes: buf && buf.length });
+  need(m && m.type === 'parakeet-transcription', 'transcribe on a model that is not Parakeet (this adapter only transcribes with Parakeet)');
+  need(buf instanceof Uint8Array && buf.length % 2 === 0, 'transcribe: 16-bit PCM in a Uint8Array expected');
+  need(!(m && m.transcribing), 'transcribe: a second job while one is running (QVAC refuses it)');
+  if (m) m.transcribing = true;
+  let peak = 0;
+  if (buf instanceof Uint8Array) for (let i = 0; i + 1 < buf.length; i += 2) { const v = Math.abs(Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength).readInt16LE(i)) / 32768; if (v > peak) peak = v; }
+  const p = new Promise((resolve) => setTimeout(() => {
+    if (m) m.transcribing = false;
+    resolve(peak > 0.03 ? ` Sentence ${++m.heard} heard by the fake parakeet.` : '[No speech detected]');
+  }, 30));
+  if (m) m.heard = m.heard || 0;
+  return Object.assign(p, { requestId: `t${nextId++}`, stats: Promise.resolve({ audioDuration: (buf.length / 2 / 16) | 0 }) });
 }
 
 export function completion(o) {

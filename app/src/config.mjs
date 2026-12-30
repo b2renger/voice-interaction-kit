@@ -13,13 +13,20 @@ export function loadConfig(file) {
     allowedOrigins: ['https://cables.gl', 'https://sandbox.cables.gl', 'https://dev.cables.gl', 'http://localhost:*', 'http://127.0.0.1:*', 'cables:*', 'file:*', 'https://editor.p5js.org', 'https://preview.p5js.org'],
     models: {
       // choices: the models the window offers (QVAC catalogue names, Hugging Face downloads); src is the default
+      // speech recognition: Parakeet by default (engines/qvac.mjs: the three kinds); fallback: the Whisper that listens
+      // when Parakeet or TinyASR cannot; vad: Whisper's voice detection (QVAC); vadModel: VIK's (Parakeet, TinyASR);
+      // parakeet.useGpu: Parakeet on the graphics card (off: the language model needs it more; on a Mac, Core ML is used
+      // anyway); tinyasr.url: another copy of TinyASR's .tzf.gz models ('' = Hugging Face)
       asr: {
-        src: 'WHISPER_SMALL_Q8_0', vad: 'VAD_SILERO_5_1_2', language: 'en', useGpu: true, threads: 4,
+        src: 'PARAKEET_TDT_0_6B_V3_Q8_0', fallback: 'WHISPER_SMALL_Q8_0', vad: 'VAD_SILERO_5_1_2', vadModel: 'models/silero-vad-v6.3.onnx',
+        language: 'en', useGpu: true, threads: 4, parakeet: { useGpu: false }, tinyasr: { url: '' },
         choices: [
-          { src: 'WHISPER_TINY_Q8_0', label: 'Whisper tiny — the fastest, more mistakes' },
-          { src: 'WHISPER_BASE_Q8_0', label: 'Whisper base — fast, a few mistakes' },
-          { src: 'WHISPER_SMALL_Q8_0', label: 'Whisper small — accurate' },
-          { src: 'WHISPER_LARGE_V3_TURBO', label: 'Whisper large v3 turbo — the most accurate, slow without a graphics card' },
+          { src: 'PARAKEET_TDT_0_6B_V3_Q8_0', label: 'Parakeet v3 — the most accurate, and fast' },
+          { src: 'TINYASR', label: 'TinyASR — light (37 MB per language), shows the words as they are spoken' },
+          { src: 'WHISPER_TINY_Q8_0', label: 'Whisper tiny — the fastest, many mistakes, not for French' },
+          { src: 'WHISPER_BASE_Q8_0', label: 'Whisper base — fast, a few mistakes, poor in French' },
+          { src: 'WHISPER_SMALL_Q8_0', label: 'Whisper small — accurate in English, less in French' },
+          { src: 'WHISPER_LARGE_V3_TURBO', label: 'Whisper large v3 turbo — accurate, slow without a graphics card' },
         ],
       },
       llm: {

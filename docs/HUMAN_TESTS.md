@@ -51,8 +51,9 @@ The tests marked ★ make up the **quick run**, to do first: about 2¾ hours for
 | R16 | a **local decision model**, and a clear way to edit the **decision patterns** related to the knowledge | S3 to S6 |
 | R17 | **everything editable in the app**; replies written by **any language model** (local, an LLM farm, a service) | S2, S9 |
 | R18 | a **built-in documentation** and an **interactive tutorial** | T1 to T4 |
+| R19 | speech recognition: **Parakeet** by default and **TinyASR**, next to Whisper (3.9) | D7, D8 |
 
-N1 and N2 were not in your original request: they cover what was added since. R13 to R17 come from the VIK rework; R18 from the Guide and the tutorial.
+N1 and N2 were not in your original request: they cover what was added since. R13 to R17 come from the VIK rework; R18 from the Guide and the tutorial; R19 from the speech recognition comparison of December 2026.
 
 ---
 
@@ -370,6 +371,28 @@ Verdict: ☐ pass ☐ needs work ☐ fail — Notes:
 2. Say D5's two sentences.
 
 **Expected:** the bar goes past the middle (0.5) on the complete question, and stays low at the hesitation. It moves at each pause in your speech, not continuously.
+
+Verdict: ☐ pass ☐ needs work ☐ fail — Notes:
+
+### D7 ★ Parakeet hears you, in French and in English (local)
+On the students' **Windows PC** and on the **Mac**, with the installed app (not `npm start`):
+1. Settings → Speech recognition: Parakeet v3 (the default). Files → Download all models if it isn't downloaded. Start.
+2. Language = French. Say three sentences of an example agent (a price, a name, a time), then the same in English (Language = English).
+3. Settings → Speech recognition: Whisper small. Redo step 2.
+4. Files → Server log: look for "Listening with WHISPER_SMALL_Q8_0 instead".
+
+**Expected:** 2. Parakeet writes the sentences right, in both languages, without being told the language; the log has no "instead" line. 3. Whisper small makes visibly more mistakes in French. The felt wait after each sentence is no longer with Parakeet than with Whisper small (Talk → turn timing). On the Windows PC, note the time of the "speech recognition: ready" line in the log.
+
+Mistakes in 3 French sentences (Parakeet / Whisper small): ……… / ……… · Windows: Parakeet ready in ……… s
+
+Verdict: ☐ pass ☐ needs work ☐ fail — Notes:
+
+### D8 TinyASR: the words as you speak (local)
+1. Settings → Speech recognition: TinyASR. Start (the first time, its model for the language downloads: 37 MB).
+2. In Talk, watch the "You" caption (and the caption in the top bar). Say a long sentence slowly.
+3. Change Language to French, then to Spanish, and say one sentence each time.
+
+**Expected:** 2. the words appear while you are still speaking, may change a little, and settle when you stop; the agent replies to the final text. 3. each language works (its model downloads the first time). On the least powerful PC, the agent's voice does not stutter while you speak.
 
 Verdict: ☐ pass ☐ needs work ☐ fail — Notes:
 

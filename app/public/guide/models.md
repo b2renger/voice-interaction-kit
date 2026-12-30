@@ -6,7 +6,7 @@ The models are chosen in [Settings](view:settings), for each agent: they travel 
 
 | role | model, by default | size |
 |---|---|---|
-| hearing | Whisper small | 264 MB |
+| hearing | Parakeet v3 | 750 MB |
 | deciding | EmbeddingGemma 300M | 330 MB |
 | writing a reply | Qwen3 1.7B, or a farm, or a service | 1.06 GB |
 | speaking | Supertonic | 127 MB |
@@ -15,13 +15,25 @@ The models are chosen in [Settings](view:settings), for each agent: they travel 
 
 ## On a school network
 
-Many school networks block QVAC's peer-to-peer network, where the voices come from. So VIK downloads the voices from a copy on GitHub, over HTTPS, and checks each file before using it: nothing to do.
+Many school networks block QVAC's peer-to-peer network, where the voices and Parakeet come from. So VIK downloads them from a copy on GitHub, over HTTPS, and checks each file before using it: nothing to do.
 
-Without internet in the room, download the voice files from the [models page](https://github.com/b2renger/voice-interaction-kit/releases/tag/models) on another computer, then put them in the models folder (**Files → Open models folder**), as they are. Copying that whole folder from a computer that has the models works too.
+Without internet in the room, download the voice files and Parakeet from the [models page](https://github.com/b2renger/voice-interaction-kit/releases/tag/models) on another computer, then put them in the models folder (**Files → Open models folder**), as they are. Copying that whole folder from a computer that has the models works too.
 
 ## Speech recognition
 
-**Settings → Hearing and deciding → Speech recognition.** Whisper tiny and base are faster and make more mistakes; Whisper large v3 turbo is the most accurate, and slow without a graphics card.
+**Settings → Hearing and deciding → Speech recognition.**
+
+| model | words wrong, English / French | |
+|---|---|---|
+| **Parakeet v3** (default) | 5 % / 5 % | the most accurate, and fast; hears the language by itself |
+| TinyASR | 7 % / 8.5 % | light (37 MB per language), works without a graphics card, and **shows the words as they are spoken** |
+| Whisper small | 8 % / 14.5 % | the default until 3.9: weaker in French |
+| Whisper tiny, base | 12–16 % / 29–44 % | fast, many mistakes: not for French |
+| Whisper large v3 turbo | 5.5 % / 6 % | accurate, slow without a graphics card |
+
+Measured on sentences read by adults: children and a noisy room make more mistakes with all of them, so try them in the real conditions. If Parakeet or TinyASR cannot listen on a computer, Whisper small listens instead, and **Files → Server log** says why.
+
+With **TinyASR**, Talk shows the words of the sentence while you are still saying it: a good way to see what the agent hears, and a live caption for an interface (`user.partial`).
 
 ## The language model
 

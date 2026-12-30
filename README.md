@@ -19,9 +19,9 @@ It has **one studio and several clients**:
 
 ```
  microphone ─► HEAR ─────────► DECIDE ─────────────────────► REPLY ──────────────────► SPEAK ─► speakers
-              Whisper          the decision model:            a line, as written, or     the local voice
-              (local)          the patterns you wrote,        a language model: on this  (Supertonic,
-                               the knowledge you gave         computer, an LLM farm on   Chatterbox, Zonos)
+              Parakeet,        the decision model:            a line, as written, or     the local voice
+              TinyASR or       the patterns you wrote,        a language model: on this  (Supertonic,
+              Whisper (local)  the knowledge you gave         computer, an LLM farm on   Chatterbox, Zonos)
                                (local, always)                the network, or a service
 ```
 
@@ -74,7 +74,7 @@ Four example agents come with the app: a museum guide, a station kiosk, a chef w
 | **When have you finished speaking?** | end-of-turn silence, sensitivities, the Smart Turn model | Hearing, On user end, Mic level, Turn probability |
 | **Can you interrupt it?** | interruptible, listen while speaking, talk over it this long (a "mm-hm" lets it carry on) | On interruption, On interruption pending / cancelled |
 | **What happens while it thinks?** | reply delay, filler lines | Thinking, On filler, Wait (ms) |
-| **How smart, how fast?** | Settings: the language model (5 local sizes, an LLM farm, a service), speech recognition (4 Whisper sizes) | Wait (ms), Turn timing |
+| **How smart, how fast?** | Settings: the language model (5 local sizes, an LLM farm, a service), speech recognition (Parakeet, TinyASR, 4 Whisper sizes) | Wait (ms), Turn timing |
 | **What if it didn't understand, or nobody speaks?** | repair line, away after, reprompt line | On not understood, On away |
 
 Every turn is measured: how long the person spoke, the **felt wait** (from the end of their sentence to the agent's voice), the whole reply, and how long the decision took. Design choices can be compared with numbers.
@@ -107,7 +107,8 @@ app/                          the VIK studio (Electron)
     guide/                    the built-in Guide: one markdown file per page, pages.json for their order
   src/                        the server: the studio's API, the hub, the conversation (session.mjs)
     agent/                    agents on disk, CSV, persona.md, interactions, knowledge, the decision model
-    engines/                  QVAC (Whisper, Qwen3…, voices, EmbeddingGemma) and a simulated engine
+    engines/                  QVAC (Parakeet, Whisper, Qwen3…, voices, EmbeddingGemma), TinyASR, VIK's voice
+                              detection (Silero VAD), and a simulated engine
     llm.mjs, farm.mjs         language models elsewhere: LLM farms (LlmOnLan), OpenAI-compatible services
     turn/                     Smart Turn, the end-of-turn model
   electron/main.cjs           the window, menus, microphone, settings folder
@@ -127,9 +128,11 @@ More than **1,000 automated checks** pass (`npm test` at the root, see [`tests/R
 
 **The packaged Windows app** (3.0.0) boots, loads the four models and decides with EmbeddingGemma.
 
+**Speech recognition**, on a Mac M1 with QVAC 0.21 (3.9): Parakeet v3, TinyASR and Whisper small each hear the self-test's sentence back in English and in French (`npm run selftest -- --asr TINYASR --language fr`), and were measured on 300 FLEURS sentences ([docs/OPEN_SOURCE_LANDSCAPE.md](docs/OPEN_SOURCE_LANDSCAPE.md#speech-recognition-measured-december-2026)): Parakeet makes 5.3 % of words wrong in French where Whisper small, the previous default, makes 14.5 %.
+
 **The Zonos voice** has spoken inside VIK on a Windows laptop with an RTX 3050 graphics card ([docs/ZONOS.md](docs/ZONOS.md)).
 
-**Not yet checked for real**: the Gemini API, the Mac installer, a real LlmOnLan farm and online services, the local models other than the defaults (Llama 3.2 above all), Smart Turn inside the packaged app. The [human test protocol](docs/HUMAN_TESTS.md) starts with these.
+**Not yet checked for real**: the Gemini API, the Mac installer, a real LlmOnLan farm and online services, the local models other than the defaults (Llama 3.2 above all), Smart Turn inside the packaged app, Parakeet and TinyASR on Windows and in the packaged app. The [human test protocol](docs/HUMAN_TESTS.md) starts with these.
 
 ## License
 

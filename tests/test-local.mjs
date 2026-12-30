@@ -445,10 +445,13 @@ await browser.close();
   await until(async () => (await opts('#llmLocal')).length > 1, 5000);
   const asr = await opts('#asrModels');
   const llm = await opts('#llmLocal');
-  check(asr.length === 4 && /^Whisper small — accurate \(default\)/.test((asr.find((o) => o.v === '') || {}).t), 'studio: "Speech recognition" offers 4 Whisper models, the default marked', asr);
+  check(asr.length === 6 && /^Parakeet v3 — the most accurate, and fast \(default\)/.test((asr.find((o) => o.v === '') || {}).t) && asr[1].v === 'TINYASR' && asr.slice(2).every((o) => /^Whisper /.test(o.t)),
+    'studio: "Speech recognition" offers Parakeet (the default, marked), TinyASR and 4 Whisper models', asr);
   check(llm.length === 5 && llm[2].v === '' && llm[2].t === 'Qwen3 1.7B — balanced (default), downloaded', 'studio: the local language model: 5 models, the default marked, downloaded or not', llm);
   await page.selectOption('#llmLocal', 'QWEN3_4B_Q4_K_M');
   check(await page.evaluate(() => window.agent.settings.localLlm === 'QWEN3_4B_Q4_K_M' && window.agent.settings.llm === 'local'), 'studio: choosing "Qwen3 4B" sets localLlm');
+  await page.selectOption('#asrModels', 'TINYASR');
+  check(await page.evaluate(() => window.agent.settings.localAsr) === 'TINYASR', 'studio: choosing "TinyASR" sets localAsr');
   await page.selectOption('#asrModels', 'WHISPER_BASE_Q8_0');
   check(await page.evaluate(() => window.agent.settings.localAsr) === 'WHISPER_BASE_Q8_0', 'studio: choosing "Whisper base" sets localAsr');
   // an LLM farm: listen for it, then add one by its address

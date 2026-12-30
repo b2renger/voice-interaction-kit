@@ -289,7 +289,8 @@ export class Session {
       { endSilenceMs: this.s.endSilenceMs, startSensitivity: this.s.startSensitivity, endSensitivity: this.s.endSensitivity },
       {
         onVad: (speaking) => this.onVad(speaking),
-        onText: (text) => this.onText(text),
+        onText: (text, info) => this.onText(text, info),
+        onPartial: (text) => this.onPartial(text),
         onEndOfTurn: () => this.onEndOfTurn(),
         onError: (e) => this.error('asr', `Speech recognition: ${e.message}`),
       },
@@ -450,9 +451,19 @@ export class Session {
     return out;
   }
 
-  onText(text) {
+  /**
+   * The text of a speech segment. info.segment: the engine sends exactly one per segment, '' when it heard only
+   * noise (Parakeet, TinyASR): that segment is then done too, and the turn does not wait for its text in vain.
+   */
+  onText(text, info) {
     const t = String(text || '').replace(/\s+/g, ' ').trim();
-    if (!t) return;
+    if (!t) {
+      if (!(info && info.segment)) return;
+      this.segPending = Math.max(0, this.segPending - 1);
+      if (this.duck) { if (this.segPending === 0 && !this.vadSpeaking) this.classifyDuck(); return; }
+      if (this.eotTimer && this.segPending === 0) { clearTimeout(this.eotTimer); this.eotTimer = 0; this.finishUserTurn(); }
+      return;
+    }
     this.userText = this.userText ? `${this.userText} ${t}` : t;
     this.segPending = Math.max(0, this.segPending - 1);
     this.marks.textAt = Date.now();
@@ -462,6 +473,13 @@ export class Session {
     }
     this.send({ type: 'user.partial', text: this.userText });
     if (this.eotTimer && this.segPending === 0) { clearTimeout(this.eotTimer); this.eotTimer = 0; this.finishUserTurn(); }
+  }
+
+  /** The words of the segment being spoken, so far (TinyASR): shown live, after the turn's text, never kept. */
+  onPartial(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t || this.duck || !this.vadSpeaking) return;   // over a lowered agent: nothing shown until we know what it is
+    this.send({ type: 'user.partial', text: this.userText ? `${this.userText} ${t}` : t });
   }
 
   /** The engine's end of turn (silence of endSilenceMs). */
